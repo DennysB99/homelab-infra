@@ -246,7 +246,7 @@
       ansible.posix.mount:
         src: "{{ nfs_server }}:/mnt/HDDs/game-servers"
         path: /home/amp/.ampdata
-        opts: rw,async,noatime,hard,nfsvers=3,nolock
+        opts: rw,async,noatime,hard,nfsvers=4,nolock
         fstype: nfs
         state: mounted
 
@@ -319,7 +319,9 @@
       lineinfile:
         path: /home/amp/.ampdata/instances/ADS01/ADSModule.kvp
         regexp: "^Defaults.NewInstanceKey="
-        line: "Defaults.NewInstanceKey=e256ae06-816a-46dc-9151-1c9739a7fe3f"
+        line: "Defaults.NewInstanceKey={{ amp_license_key }}"
+      when: amp_license_key is defined and amp_license_key | length > 0
+      no_log: true
       notify: Restart AMP ADS01
 
     - name: Ensure services are started

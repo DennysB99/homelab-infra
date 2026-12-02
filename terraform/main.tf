@@ -6,12 +6,13 @@ locals {
   amp_secrets = {
     oidc_client_id     = local.secrets.amp.oidc_client_id
     oidc_client_secret = local.secrets.amp.oidc_client_secret
+    license_key        = try(local.secrets.amp.license_key, "")
   }
 
   master_ip = nonsensitive([for name, ip in local.secrets.virtual_machines.k3s_cluster : ip if can(regex("master", name))][0])
 
-  # Moving AMP to primary compute VLAN permanently until DMZ is fixed
-  amp_ip = "10.0.50.40"
+  # Moving AMP to DMZ VLAN
+  amp_ip = "10.0.4.40"
 
   # Concatenates both K3s, Docker, and AMP IPs so we can clear SSH keys for everything!
   all_ips = nonsensitive(join(" ", concat(
@@ -150,7 +151,7 @@ resource "proxmox_virtual_environment_vm" "amp_node" {
 
   network_device {
     bridge  = "vmbr0"
-    vlan_id = 50
+    vlan_id = 4
   }
 
   stop_on_destroy = true
@@ -165,7 +166,7 @@ resource "proxmox_virtual_environment_vm" "amp_node" {
     ip_config {
       ipv4 {
         address = "${local.amp_ip}/24"
-        gateway = local.secrets.virtual_machines.gw_ip
+        gateway = "10.0.4.1"
       }
     }
     user_account {
@@ -217,6 +218,7 @@ resource "local_file" "ansible_inventory" {
     tailscale_client_secret=${local.secrets.tailscale.client_secret}
     amp_oidc_client_id=${local.amp_secrets.oidc_client_id}
     amp_oidc_client_secret=${local.amp_secrets.oidc_client_secret}
+    amp_license_key=${local.amp_secrets.license_key}
 
   EOT
 
@@ -261,16 +263,6 @@ EOT
   filename = "${path.module}/../docker/magic-frame/docker-compose.yml"
 }
 
-
-resource "local_file" "mealie_manifest" {
-  content = templatefile("${path.module}/../kubernetes/apps/mealie.yaml.tftpl", {
-    nfs_server         = local.secrets.storage.nfs_server
-    nfs_path           = local.secrets.storage.nfs_path
-    oidc_client_id     = local.secrets.mealie.oidc_client_id
-    oidc_client_secret = local.secrets.mealie.oidc_client_secret
-  })
-  filename = "${path.module}/../kubernetes/apps/mealie.yaml"
-}
 
 resource "local_file" "authentik_manifest" {
   content = templatefile("${path.module}/../kubernetes/apps/authentik.yaml.tftpl", {
@@ -736,14 +728,12 @@ resource "null_resource" "ansible_provision" {
 resource "null_resource" "kubernetes_setup" {
   depends_on = [
     null_resource.ansible_provision,
-    local_file.mealie_manifest,
     local_file.authentik_manifest,
     local_file.kuma_ingress_watcher_manifest
   ]
 
   triggers = {
     manifest_hash = sha256(join("", [
-      local_file.mealie_manifest.content,
       local_file.authentik_manifest.content,
       local_file.kuma_ingress_watcher_manifest.content,
       filesha256("${path.module}/../kubernetes/apps/uptime-kuma.yaml"),
@@ -777,7 +767,6 @@ resource "null_resource" "kubernetes_setup" {
 
       echo \"🚀 Deploying Apps...\"
       kubectl apply -f ${path.module}/../kubernetes/apps/authentik.yaml
-      kubectl apply -f ${path.module}/../kubernetes/apps/mealie.yaml
       kubectl apply -f ${path.module}/../kubernetes/apps/uptime-kuma.yaml
       kubectl apply -f ${path.module}/../kubernetes/apps/kuma-ingress-watcher.yaml
       kubectl apply -f ${path.module}/../kubernetes/system/minecraft-route.yaml

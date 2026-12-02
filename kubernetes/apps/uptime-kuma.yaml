@@ -66,6 +66,21 @@ spec:
       name: http
 
 ---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: security-headers
+  namespace: monitoring
+spec:
+  headers:
+    stsSeconds: 31536000
+    stsIncludeSubdomains: true
+    stsPreload: true
+    forceSTSHeader: true
+    contentTypeNosniff: true
+    browserXssFilter: true
+    customFrameOptionsValue: "SAMEORIGIN"
+---
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -73,6 +88,7 @@ metadata:
   namespace: monitoring
   annotations:
     traefik.ingress.kubernetes.io/router.entrypoints: web,websecure
+    traefik.ingress.kubernetes.io/router.middlewares: monitoring-security-headers@kubernetescrd
     kubernetes.io/ingress.class: traefik
     uptime-kuma.autodiscovery.probe.parent: "Kubernetes Apps"
 spec:

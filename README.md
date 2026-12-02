@@ -49,7 +49,7 @@ graph TD
 * **Storage Mounting**: Connects NFS volumes from the NAS directly to the target hosts for persistent data storage.
 
 ### 3. Compute Layers
-* **Kubernetes (K3s)**: A lightweight, highly resilient cluster hosting core microservices (Authentik, Mealie, Uptime Kuma).
+* **Kubernetes (K3s)**: A lightweight, highly resilient cluster hosting core microservices (Authentik, Uptime Kuma).
 * **Docker Core**: A standalone compute VM running high-density docker-compose stacks for media automation and backups.
 * **AMP Game Host**: A dedicated, containerized game server orchestration panel (Minecraft, etc.) mounted directly to NFS game storage.
 
@@ -80,7 +80,7 @@ This repository is public-portfolio friendly. All sensitive secrets, tokens, and
 ## 🌐 Network Routing & Reverse Proxy
 
 * **Layer 7 Ingress**: **Traefik Ingress Controller** handles traffic routing into the cluster.
-* **Cloudflare Tunnel (`cloudflared`)**: Runs inside the cluster namespace, exposing services securely (like Authentik and Mealie) to the internet without opening ports on the local home router.
+* **Cloudflare Tunnel (`cloudflared`)**: Runs inside the cluster namespace, exposing services securely (like Authentik) to the internet without opening ports on the local home router.
 * **Dynamic Monitoring Watcher**: A custom Kubernetes controller (`kuma-ingress-watcher`) watches for Traefik `IngressRoute` annotations and dynamically registers/unregisters endpoints on Uptime Kuma using the Uptime Kuma API.
 
 ---
