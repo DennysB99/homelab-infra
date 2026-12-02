@@ -35,7 +35,7 @@ graph TD
     end
 
     subgraph Edge
-        Pi[Raspberry Pi Kiosk]
+        Pi[Family Frame wall kiosk — Pi 5]
     end
 ```
 
@@ -45,11 +45,12 @@ graph TD
 
 ### 2. Configuration Management (Ansible)
 * **Control Plane Bootstrap**: Installs and clusters K3s across master and worker nodes.
-* **Network & Tunnel Integration**: Automatically installs Tailscale on every node and authenticates via OAuth keys.
+* **Network & Tunnel Integration**: Automatically installs Tailscale on every server node and authenticates via OAuth keys.
+* **Kiosk Hosts**: Bare-metal wall kiosks live in the `[kiosk]` inventory group, outside k3s, with no Tailscale or NFS. The Family Frame app itself lives in its own repo.
 * **Storage Mounting**: Connects NFS volumes from the NAS directly to the target hosts for persistent data storage.
 
 ### 3. Compute Layers
-* **Kubernetes (K3s)**: A lightweight, highly resilient cluster hosting core microservices (Authentik, Uptime Kuma).
+* **Kubernetes (K3s)**: A lightweight, highly resilient cluster hosting core microservices (Authentik, Cloudflare Tunnel).
 * **Docker Core**: A standalone compute VM running high-density docker-compose stacks for media automation and backups.
 * **AMP Game Host**: A dedicated, containerized game server orchestration panel (Minecraft, etc.) mounted directly to NFS game storage.
 
@@ -81,7 +82,6 @@ This repository is public-portfolio friendly. All sensitive secrets, tokens, and
 
 * **Layer 7 Ingress**: **Traefik Ingress Controller** handles traffic routing into the cluster.
 * **Cloudflare Tunnel (`cloudflared`)**: Runs inside the cluster namespace, exposing services securely (like Authentik) to the internet without opening ports on the local home router.
-* **Dynamic Monitoring Watcher**: A custom Kubernetes controller (`kuma-ingress-watcher`) watches for Traefik `IngressRoute` annotations and dynamically registers/unregisters endpoints on Uptime Kuma using the Uptime Kuma API.
 
 ---
 
@@ -99,4 +99,3 @@ Deployed via `docker-compose` on `docker-core-01`, featuring:
 ## 💾 Backup Strategy
 
 * **Application Backups (Kopia)**: Deployed on the Docker host, creating deduplicated, encrypted backups of the `/var/lib/docker-data` volumes directly to local NFS backup storage.
-* **Uptime Kuma Database Backups**: A custom daily cron job runs online SQLite backups of the Uptime Kuma DB directly to the NAS NFS share, ensuring zero data loss without stopping the container.

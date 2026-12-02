@@ -314,9 +314,6 @@ metadata:
     traefik.ingress.kubernetes.io/router.entrypoints: web,websecure
     traefik.ingress.kubernetes.io/router.middlewares: authentik-security-headers@kubernetescrd
     kubernetes.io/ingress.class: traefik
-    uptime-kuma.autodiscovery.probe.enabled: "true"
-    uptime-kuma.autodiscovery.probe.type: "http"
-    uptime-kuma.autodiscovery.probe.parent: "Kubernetes Apps"
 spec:
   ingressClassName: traefik
   rules:

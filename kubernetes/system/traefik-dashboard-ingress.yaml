@@ -3,11 +3,6 @@ kind: IngressRoute
 metadata:
   name: traefik-dashboard
   namespace: kube-system
-  annotations:
-    uptime-kuma.autodiscovery.probe.enabled: "true"
-    uptime-kuma.autodiscovery.probe.path: "/dashboard/"
-    uptime-kuma.autodiscovery.probe.parent: "Kubernetes Apps"
-    uptime-kuma.autodiscovery.probe.accepted-statuscodes: '["200-299", "302", "401", "403"]'
 spec:
   entryPoints:
     - web

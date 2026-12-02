@@ -117,7 +117,6 @@ metadata:
     traefik.ingress.kubernetes.io/router.entrypoints: web,websecure
     traefik.ingress.kubernetes.io/router.middlewares: default-security-headers@kubernetescrd
     kubernetes.io/ingress.class: traefik
-    uptime-kuma.autodiscovery.probe.parent: "Kubernetes Apps"
 spec:
   rules:
   - host: games.netnook.cloud

@@ -195,7 +195,10 @@ resource "local_file" "ansible_inventory" {
     ${name} ansible_host=${ip}
     %{endif~}
     %{endfor~}
-    %{for name, ip in try(local.secrets.bare_metal.pi_cluster, {})~}
+
+    # Wall kiosks (Family Frame): bare metal, not part of k3s
+    [kiosk]
+    %{for name, ip in try(local.secrets.bare_metal.kiosks, {})~}
     ${name} ansible_host=${ip} ansible_user=${local.secrets.bare_metal.user} ansible_ssh_private_key_file=~/.ssh/id_ed25519
     %{endfor~}
 
@@ -225,45 +228,6 @@ resource "local_file" "ansible_inventory" {
   filename = "${path.module}/../ansible/hosts.ini"
 }
 
-resource "local_file" "magic_frame_compose" {
-  content  = <<EOT
-services:
-  app:
-    image: jeremiaa/magic-frame:latest
-    build:
-      context: https://github.com/jeremiaa/magic-frame.git#main
-    restart: unless-stopped
-    ports:
-      - "3080:3000"
-    environment:
-      - DATABASE_URL=postgresql://postgres:postgres@db:5432/magicdashboard?schema=public # pragma: allowlist secret
-      - NODE_ENV=production
-      - SESSION_SECRET=${local.secrets.magic_frame.session_secret}
-      - APP_BASE_URL=http://10.0.50.30:3080
-    volumes:
-      - /var/lib/docker-data/magic-frame/data:/opt/data
-    labels:
-      kuma.magic-frame-app.http.name: "Magic Frame Dashboard"
-      kuma.magic-frame-app.http.url: "http://10.0.50.30:3080"
-      kuma.magic-frame-app.http.parent_name: "mediastack"
-    depends_on:
-      - db
-
-  db:
-    image: postgres:15-alpine
-    restart: unless-stopped
-    environment:
-      - POSTGRES_DB=magicdashboard
-      - POSTGRES_USER=postgres
-      - POSTGRES_PASSWORD=postgres
-    volumes:
-      - /var/lib/docker-data/magic-frame/db:/var/lib/postgresql/data
-
-EOT
-  filename = "${path.module}/../docker/magic-frame/docker-compose.yml"
-}
-
-
 resource "local_file" "authentik_manifest" {
   content = templatefile("${path.module}/../kubernetes/apps/authentik.yaml.tftpl", {
     nfs_server        = local.secrets.storage.nfs_server
@@ -274,15 +238,6 @@ resource "local_file" "authentik_manifest" {
     postgres_password = local.secrets.authentik.postgres_password
   })
   filename = "${path.module}/../kubernetes/apps/authentik.yaml"
-}
-
-resource "local_file" "kuma_ingress_watcher_manifest" {
-  content = templatefile("${path.module}/../kubernetes/apps/kuma-ingress-watcher.yaml.tftpl", {
-    kuma_username   = local.secrets.uptime_kuma.username
-    kuma_password   = local.secrets.uptime_kuma.password
-    controller_code = file("${path.module}/../kubernetes/apps/controller.py")
-  })
-  filename = "${path.module}/../kubernetes/apps/kuma-ingress-watcher.yaml"
 }
 
 resource "local_file" "media_compose" {
@@ -324,10 +279,6 @@ services:
     volumes:
       - /var/lib/docker-data/qbittorrent/config:/config
       - /mnt/HDDs/media:/data
-    labels:
-      kuma.qbittorrent.http.name: "qBittorrent"
-      kuma.qbittorrent.http.url: "http://10.0.50.30:8080"
-      kuma.qbittorrent.http.parent_name: "mediastack"
     restart: unless-stopped
     depends_on:
       - gluetun
@@ -359,10 +310,6 @@ services:
       - /var/lib/docker-data/prowlarr:/config
     ports:
       - "9696:9696"
-    labels:
-      kuma.prowlarr.http.name: "Prowlarr"
-      kuma.prowlarr.http.url: "http://10.0.50.30:9696"
-      kuma.prowlarr.http.parent_name: "mediastack"
     restart: unless-stopped
 
   flaresolverr:
@@ -387,10 +334,6 @@ services:
       - /mnt/HDDs/media:/data
     ports:
       - "8989:8989"
-    labels:
-      kuma.sonarr.http.name: "Sonarr"
-      kuma.sonarr.http.url: "http://10.0.50.30:8989"
-      kuma.sonarr.http.parent_name: "mediastack"
     restart: unless-stopped
 
   radarr:
@@ -405,10 +348,6 @@ services:
       - /mnt/HDDs/media:/data
     ports:
       - "7878:7878"
-    labels:
-      kuma.radarr.http.name: "Radarr"
-      kuma.radarr.http.url: "http://10.0.50.30:7878"
-      kuma.radarr.http.parent_name: "mediastack"
     restart: unless-stopped
 
   seanime:
@@ -423,10 +362,6 @@ services:
       - /mnt/HDDs/media:/data
     ports:
       - "43211:43211"
-    labels:
-      kuma.seanime.http.name: "Seanime"
-      kuma.seanime.http.url: "http://10.0.50.30:43211"
-      kuma.seanime.http.parent_name: "mediastack"
     restart: unless-stopped
 
   bazarr:
@@ -441,10 +376,6 @@ services:
       - /mnt/HDDs/media:/data
     ports:
       - "6767:6767"
-    labels:
-      kuma.bazarr.http.name: "Bazarr"
-      kuma.bazarr.http.url: "http://10.0.50.30:6767"
-      kuma.bazarr.http.parent_name: "mediastack"
     restart: unless-stopped
 
   recyclarr:
@@ -474,10 +405,6 @@ services:
       - /dev/dri:/dev/dri
     ports:
       - "32400:32400"
-    labels:
-      kuma.plex.http.name: "Plex"
-      kuma.plex.http.url: "http://10.0.50.30:32400/web/index.html"
-      kuma.plex.http.parent_name: "mediastack"
     restart: unless-stopped
 
   seerr:
@@ -492,10 +419,6 @@ services:
       - /var/lib/docker-data/seerr:/app/config
     ports:
       - "5055:5055"
-    labels:
-      kuma.seerr.http.name: "Seerr"
-      kuma.seerr.http.url: "http://10.0.50.30:5055"
-      kuma.seerr.http.parent_name: "mediastack"
     restart: unless-stopped
 
   tautulli:
@@ -509,10 +432,6 @@ services:
       - /var/lib/docker-data/tautulli:/config
     ports:
       - "8181:8181"
-    labels:
-      kuma.tautulli.http.name: "Tautulli"
-      kuma.tautulli.http.url: "http://10.0.50.30:8181"
-      kuma.tautulli.http.parent_name: "mediastack"
     restart: unless-stopped
 
   sabnzbd:
@@ -527,25 +446,7 @@ services:
       - /mnt/HDDs/media:/data
     ports:
       - "8085:8080"
-    labels:
-      kuma.sabnzbd.http.name: "SABnzbd"
-      kuma.sabnzbd.http.url: "http://10.0.50.30:8085"
-      kuma.sabnzbd.http.parent_name: "mediastack"
     restart: unless-stopped
-
-  autokuma:
-    image: ghcr.io/bigboot/autokuma:uptime-kuma-v1-latest
-    container_name: autokuma
-    restart: unless-stopped
-    environment:
-      AUTOKUMA__KUMA__URL: "https://uptime.netnook.cloud"
-      AUTOKUMA__KUMA__USERNAME: "${local.secrets.uptime_kuma.username}"
-      AUTOKUMA__KUMA__PASSWORD: "${local.secrets.uptime_kuma.password}"
-      AUTOKUMA__TAG_NAME: "Docker Auto-Discovered"
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock:ro
-    labels:
-      kuma.mediastack.group.name: "Media Stack"
 
   n8n:
     image: docker.n8n.io/n8nio/n8n:latest
@@ -563,10 +464,6 @@ services:
       - NODES_EXCLUDE=[]
     volumes:
       - /var/lib/docker-data/n8n:/home/node/.n8n
-    labels:
-      kuma.n8n.http.name: "n8n"
-      kuma.n8n.http.url: "http://10.0.50.30:5678"
-      kuma.n8n.http.parent_name: "mediastack"
 
   watchtower:
     image: ghcr.io/nicholas-fedor/watchtower:latest
@@ -728,15 +625,12 @@ resource "null_resource" "ansible_provision" {
 resource "null_resource" "kubernetes_setup" {
   depends_on = [
     null_resource.ansible_provision,
-    local_file.authentik_manifest,
-    local_file.kuma_ingress_watcher_manifest
+    local_file.authentik_manifest
   ]
 
   triggers = {
     manifest_hash = sha256(join("", [
       local_file.authentik_manifest.content,
-      local_file.kuma_ingress_watcher_manifest.content,
-      filesha256("${path.module}/../kubernetes/apps/uptime-kuma.yaml"),
       filesha256("${path.module}/../kubernetes/system/traefik-dashboard-ingress.yaml"),
       filesha256("${path.module}/../kubernetes/system/cloudflared.yaml"),
       filesha256("${path.module}/../kubernetes/system/external-bridge.yaml")
@@ -767,8 +661,6 @@ resource "null_resource" "kubernetes_setup" {
 
       echo \"🚀 Deploying Apps...\"
       kubectl apply -f ${path.module}/../kubernetes/apps/authentik.yaml
-      kubectl apply -f ${path.module}/../kubernetes/apps/uptime-kuma.yaml
-      kubectl apply -f ${path.module}/../kubernetes/apps/kuma-ingress-watcher.yaml
       kubectl apply -f ${path.module}/../kubernetes/system/minecraft-route.yaml
       kubectl apply -f ${path.module}/../kubernetes/system/cloudflared.yaml
       echo \"✅ REBUILD COMPLETE!\"
