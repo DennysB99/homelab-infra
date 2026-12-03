@@ -1,19 +1,25 @@
 ---
 # ==============================================================================
-# Family Frame wall kiosk (frame-01): server secrets.
-# Run on its own; site.yml leaves kiosks out:
+# Family Frame wall kiosk (frame-01): server secrets, the permanent server
+# service, and the kiosk launcher. Run on its own; site.yml leaves kiosks out:
 #   ansible-playbook -i 10.0.2.50, -u primeexe ansible/kiosk.yml
+# Remote debugging (only while measuring frame rates), then run again without it:
+#   ansible-playbook -i 10.0.2.50, -u primeexe ansible/kiosk.yml -e ff_debug_port=true
 # Values come from secrets.yaml (family_frame) via SOPS and are never printed.
-# The file is root-only: systemd reads it before starting the server as its own
-# user, so the kiosk user `frame` (which runs Chromium) cannot read the token.
+# The secrets file is root-only: systemd reads it before starting the server as
+# ff-server, so the kiosk user `frame` (which runs Chromium) cannot read it.
 # iCloud is added once its part of the app exists (5.4).
+# The app itself is copied to /opt/family-frame/app by family-frame/deploy.sh.
 # ==============================================================================
-- name: Family Frame secrets
+- name: Family Frame kiosk
   hosts: all
   become: true
   gather_facts: false
   vars:
     ff: "{{ lookup('community.sops.sops', playbook_dir ~ '/../secrets.yaml', extract='[\"family_frame\"]') | from_yaml }}"
+    ff_debug_port: false
+    ff_data: /var/lib/family-frame
+    ff_preview_db: /home/primeexe/ff-preview/ff.sqlite
   tasks:
     - name: /etc/family-frame exists
       ansible.builtin.file:
@@ -37,3 +43,116 @@
           GUEST_WIFI_SSID={{ ff.guest_wifi.ssid | to_json }}
           GUEST_WIFI_PASSWORD={{ ff.guest_wifi.password | to_json }}
       no_log: true
+      notify: Restart server
+
+    # --- Server -------------------------------------------------------------
+    - name: Server user (no login, no sudo)
+      ansible.builtin.user:
+        name: ff-server
+        system: true
+        shell: /usr/sbin/nologin
+        home: "{{ ff_data }}"
+        create_home: false
+
+    - name: Data folder (database, avatars, Apple assets)
+      ansible.builtin.file:
+        path: "{{ ff_data }}"
+        state: directory
+        owner: ff-server
+        group: ff-server
+        mode: "0700"
+
+    - name: Is the old hand-started preview still running?
+      ansible.builtin.command: systemctl is-active ff-preview
+      register: ff_preview
+      changed_when: false
+      failed_when: false
+      check_mode: false # read-only, so it also runs in a dry run
+
+    - name: Stop the preview (one-time switch-over)
+      ansible.builtin.command: systemctl stop ff-preview
+      when: ff_preview.stdout == "active"
+
+    - name: Keep the preview's database (one-time; the original stays where it was)
+      ansible.builtin.shell: |
+        set -e
+        for f in {{ ff_preview_db }} {{ ff_preview_db }}-wal {{ ff_preview_db }}-shm; do
+          [ -e "$f" ] && cp "$f" "{{ ff_data }}/"
+        done
+        chown ff-server:ff-server {{ ff_data }}/ff.sqlite*
+        chmod 0600 {{ ff_data }}/ff.sqlite*
+      args:
+        creates: "{{ ff_data }}/ff.sqlite"
+        removes: "{{ ff_preview_db }}"
+
+    - name: Server service
+      ansible.builtin.copy:
+        src: files/family-frame/family-frame.service
+        dest: /etc/systemd/system/family-frame.service
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Restart server
+
+    - name: Server starts on boot and is running
+      ansible.builtin.systemd_service:
+        name: family-frame
+        enabled: true
+        state: started
+        daemon_reload: true
+      when: not ansible_check_mode # a dry run hasn't installed the unit file
+
+    # --- Kiosk --------------------------------------------------------------
+    - name: Kiosk launcher (waits for the server after a boot)
+      ansible.builtin.copy:
+        src: files/family-frame/kiosk-launch.sh
+        dest: /opt/family-frame/kiosk-launch.sh
+        owner: root
+        group: root
+        mode: "0755"
+      notify: Launcher changed
+
+    - name: Is kiosk.env still the preview's link into /run?
+      ansible.builtin.stat:
+        path: /etc/family-frame/kiosk.env
+        follow: false
+      register: ff_kiosk_env
+
+    - name: Remove that link (/run is wiped on every boot)
+      ansible.builtin.file:
+        path: /etc/family-frame/kiosk.env
+        state: absent
+      when: ff_kiosk_env.stat.islnk | default(false)
+
+    - name: Kiosk settings (permanent)
+      ansible.builtin.copy:
+        dest: /etc/family-frame/kiosk.env
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          FF_URL=http://127.0.0.1:8787/
+          {% if ff_debug_port | bool %}
+          FF_CHROMIUM_EXTRA="--remote-debugging-port=9222 --remote-debugging-address=127.0.0.1"
+          {% endif %}
+      notify: Restart kiosk
+
+  handlers:
+    - name: Restart server
+      ansible.builtin.systemd_service:
+        name: family-frame
+        state: restarted
+        daemon_reload: true
+      when: not ansible_check_mode
+
+    # Never restart greetd: it only auto-starts the kiosk session once per boot and
+    # otherwise shows its text login prompt on the wall.
+    - name: Restart kiosk
+      ansible.builtin.command: pkill -u frame -x chromium
+      register: ff_pkill
+      changed_when: ff_pkill.rc == 0
+      failed_when: ff_pkill.rc > 1 # 1 = Chromium wasn't running
+
+    - name: Launcher changed
+      ansible.builtin.debug:
+        msg: "kiosk-launch.sh changed: the running launcher keeps the old copy until the Pi reboots."

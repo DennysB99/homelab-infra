@@ -1,0 +1,45 @@
+# Family Frame server. Managed by Ansible (kiosk.yml).
+[Unit]
+Description=Family Frame server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=ff-server
+Group=ff-server
+WorkingDirectory=/opt/family-frame/app
+# Secrets: root-only file, read by systemd before the server starts.
+EnvironmentFile=/etc/family-frame/secrets.env
+Environment=HOME=/var/lib/family-frame
+Environment=FF_DB=/var/lib/family-frame/ff.sqlite
+Environment=FF_AVATARS=/var/lib/family-frame/avatars
+Environment=FF_APPLE_ASSETS=/var/lib/family-frame/apple
+ExecStart=/opt/bun/bin/bun server/index.ts
+Restart=always
+RestartSec=3
+StateDirectory=family-frame
+StateDirectoryMode=0700
+
+# Sandbox: it only needs its data folder and the network.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
