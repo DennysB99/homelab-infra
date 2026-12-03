@@ -40,6 +40,8 @@
           HA_TOKEN={{ ff.ha_token | to_json }}
           IMMICH_URL={{ ff.immich_url | to_json }}
           IMMICH_API_KEY={{ ff.immich_api_key | to_json }}
+          MA_URL={{ ff.music_assistant.url | to_json }}
+          MA_TOKEN={{ ff.music_assistant.token | to_json }}
           GUEST_WIFI_SSID={{ ff.guest_wifi.ssid | to_json }}
           GUEST_WIFI_PASSWORD={{ ff.guest_wifi.password | to_json }}
       no_log: true
