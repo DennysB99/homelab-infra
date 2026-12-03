@@ -6,7 +6,7 @@
 # Values come from secrets.yaml (family_frame) via SOPS and are never printed.
 # The file is root-only: systemd reads it before starting the server as its own
 # user, so the kiosk user `frame` (which runs Chromium) cannot read the token.
-# Immich and iCloud are added once their parts of the app exist (L6, 5.4).
+# iCloud is added once its part of the app exists (5.4).
 # ==============================================================================
 - name: Family Frame secrets
   hosts: all
@@ -32,6 +32,8 @@
         content: |
           HA_URL={{ ff.ha_url | to_json }}
           HA_TOKEN={{ ff.ha_token | to_json }}
+          IMMICH_URL={{ ff.immich_url | to_json }}
+          IMMICH_API_KEY={{ ff.immich_api_key | to_json }}
           GUEST_WIFI_SSID={{ ff.guest_wifi.ssid | to_json }}
           GUEST_WIFI_PASSWORD={{ ff.guest_wifi.password | to_json }}
       no_log: true
