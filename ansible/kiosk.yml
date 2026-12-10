@@ -18,8 +18,10 @@
   vars:
     ff: "{{ lookup('community.sops.sops', playbook_dir ~ '/../secrets.yaml', extract='[\"family_frame\"]') | from_yaml }}"
     ff_debug_port: false
-    # The camera service runs only once the AI Camera is plugged in and checked (6.2).
-    ff_camera: false
+    # The camera service runs (AI Camera plugged in and checked, 6.2 on 2026-12-10).
+    ff_camera: true
+    # Degrees to turn the picture clockwise so people stand upright (0, 90, 180, 270); set once it's mounted.
+    ff_camera_rotate: 0
     ff_camera_dir: /opt/family-frame/camera
     ff_opencv_models: https://github.com/opencv/opencv_zoo/raw/main/models
     ff_data: /var/lib/family-frame
@@ -138,6 +140,25 @@
       ansible.builtin.copy:
         src: files/family-frame/ff-camera.service
         dest: /etc/systemd/system/ff-camera.service
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Restart camera
+
+    - name: Camera service settings folder
+      ansible.builtin.file:
+        path: /etc/systemd/system/ff-camera.service.d
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Camera picture rotation
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/ff-camera.service.d/rotate.conf
+        content: |
+          [Service]
+          Environment=FF_CAMERA_ROTATE={{ ff_camera_rotate }}
         owner: root
         group: root
         mode: "0644"
