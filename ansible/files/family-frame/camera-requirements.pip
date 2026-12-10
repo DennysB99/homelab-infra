@@ -1,0 +1,4 @@
+# The camera service's one extra Python package (numpy and picamera2 come from Debian).
+# Pinned with its hash: pip refuses anything else.
+opencv-python-headless==4.12.0.88 \
+    --hash=sha256:aeb4b13ecb8b4a0beb2668ea07928160ea7c2cd2d9b5ef571bbee6bafe9cc8d0

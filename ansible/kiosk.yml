@@ -18,6 +18,10 @@
   vars:
     ff: "{{ lookup('community.sops.sops', playbook_dir ~ '/../secrets.yaml', extract='[\"family_frame\"]') | from_yaml }}"
     ff_debug_port: false
+    # The camera service runs only once the AI Camera is plugged in and checked (6.2).
+    ff_camera: false
+    ff_camera_dir: /opt/family-frame/camera
+    ff_opencv_models: https://github.com/opencv/opencv_zoo/raw/main/models
     ff_data: /var/lib/family-frame
     ff_preview_db: /home/primeexe/ff-preview/ff.sqlite
   tasks:
@@ -46,6 +50,106 @@
           GUEST_WIFI_PASSWORD={{ ff.guest_wifi.password | to_json }}
       no_log: true
       notify: Restart server
+
+    # --- Camera (Phase 6) -----------------------------------------------------
+    # Raspberry Pi AI Camera (IMX500): its firmware, the stock on-chip models and
+    # rpicam-apps' post-processing for them. Not imx500-all: that adds imx500-tools
+    # (model conversion, pulls in Java), which the frame doesn't need.
+    # A reboot is needed after the first install (done by hand: never restart greetd).
+    - name: AI Camera firmware and models
+      ansible.builtin.apt:
+        name: [imx500-firmware, imx500-models, rpicam-apps-imx500-postprocess]
+        state: present
+        install_recommends: false
+
+    # The camera service (6.3-6.4): its own user, no network (see ff-camera.service).
+    # It and the server share only a socket folder, through the ff-camera group.
+    - name: Camera group (the server and the camera service share its socket)
+      ansible.builtin.group:
+        name: ff-camera
+        system: true
+
+    - name: Camera user (no login, no sudo; camera devices only)
+      ansible.builtin.user:
+        name: ff-camera
+        system: true
+        group: ff-camera
+        groups: [video]
+        shell: /usr/sbin/nologin
+        home: /var/lib/ff-camera
+        create_home: false
+
+    - name: Socket folder, recreated at every boot (setgid, so the socket belongs to ff-camera)
+      ansible.builtin.copy:
+        dest: /etc/tmpfiles.d/family-frame-camera.conf
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          d /run/family-frame-camera 2770 root ff-camera -
+      register: ff_tmpfiles
+
+    - name: Create it now
+      ansible.builtin.command: systemd-tmpfiles --create /etc/tmpfiles.d/family-frame-camera.conf
+      when: ff_tmpfiles.changed
+
+    - name: Camera service folders
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      loop: ["{{ ff_camera_dir }}", "{{ ff_camera_dir }}/models"]
+
+    # OpenCV's face finder (YuNet) and face describer (SFace), checked against known hashes.
+    - name: Face models
+      ansible.builtin.get_url:
+        url: "{{ ff_opencv_models }}/{{ item.path }}"
+        dest: "{{ ff_camera_dir }}/models/{{ item.path | basename }}"
+        checksum: "sha256:{{ item.sha256 }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop:
+        - { path: face_detection_yunet/face_detection_yunet_2023mar.onnx, sha256: 8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4 }  # pragma: allowlist secret (public model checksum)
+        - { path: face_recognition_sface/face_recognition_sface_2021dec.onnx, sha256: 0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79 }  # pragma: allowlist secret (public model checksum)
+
+    - name: Pinned Python requirements (OpenCV, by hash)
+      ansible.builtin.copy:
+        src: files/family-frame/camera-requirements.pip
+        dest: "{{ ff_camera_dir }}/requirements.pip"
+        owner: root
+        group: root
+        mode: "0644"
+
+    # Debian's numpy and picamera2 (system site packages) plus OpenCV's self-contained wheel:
+    # Debian's own python3-opencv would pull in ~80 packages (GIS, VTK, MPI) the frame doesn't need.
+    - name: Python environment for the camera service
+      ansible.builtin.pip:
+        requirements: "{{ ff_camera_dir }}/requirements.pip"
+        virtualenv: "{{ ff_camera_dir }}/venv"
+        virtualenv_command: python3 -m venv
+        virtualenv_site_packages: true
+        extra_args: --require-hashes --no-deps
+      notify: Restart camera
+
+    - name: Camera service
+      ansible.builtin.copy:
+        src: files/family-frame/ff-camera.service
+        dest: /etc/systemd/system/ff-camera.service
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Restart camera
+
+    - name: Camera service on (only with the camera plugged in, ff_camera=true)
+      ansible.builtin.systemd_service:
+        name: ff-camera
+        enabled: "{{ ff_camera | bool }}"
+        state: "{{ 'started' if ff_camera | bool else 'stopped' }}"
+        daemon_reload: true
+      when: not ansible_check_mode
 
     # --- Server -------------------------------------------------------------
     - name: Server user (no login, no sudo)
@@ -146,6 +250,13 @@
         state: restarted
         daemon_reload: true
       when: not ansible_check_mode
+
+    - name: Restart camera
+      ansible.builtin.systemd_service:
+        name: ff-camera
+        state: restarted
+        daemon_reload: true
+      when: not ansible_check_mode and ff_camera | bool
 
     # Never restart greetd: it only auto-starts the kiosk session once per boot and
     # otherwise shows its text login prompt on the wall.

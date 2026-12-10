@@ -14,6 +14,10 @@ Environment=HOME=/var/lib/family-frame
 Environment=FF_DB=/var/lib/family-frame/ff.sqlite
 Environment=FF_AVATARS=/var/lib/family-frame/avatars
 Environment=FF_APPLE_ASSETS=/var/lib/family-frame/apple
+# The camera service's socket (Phase 6): a folder shared with ff-camera through its group.
+Environment=FF_CAMERA_SOCKET=/run/family-frame-camera/camera.sock
+SupplementaryGroups=ff-camera
+ReadWritePaths=-/run/family-frame-camera
 ExecStart=/opt/bun/bin/bun server/index.ts
 Restart=always
 RestartSec=3
