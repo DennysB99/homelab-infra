@@ -20,8 +20,9 @@
     ff_debug_port: false
     # The camera service runs (AI Camera plugged in and checked, 6.2 on 2026-12-10).
     ff_camera: true
-    # Degrees to turn the picture clockwise so people stand upright (0, 90, 180, 270); set once it's mounted.
-    ff_camera_rotate: 0
+    # Degrees to turn the picture clockwise so people stand upright (0, 90, 180, 270), or auto: the camera
+    # works it out from the faces it sees and checks again if it's moved.
+    ff_camera_rotate: auto
     ff_camera_dir: /opt/family-frame/camera
     ff_opencv_models: https://github.com/opencv/opencv_zoo/raw/main/models
     ff_data: /var/lib/family-frame
