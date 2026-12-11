@@ -51,6 +51,9 @@
           MA_TOKEN={{ ff.music_assistant.token | to_json }}
           GUEST_WIFI_SSID={{ ff.guest_wifi.ssid | to_json }}
           GUEST_WIFI_PASSWORD={{ ff.guest_wifi.password | to_json }}
+          {% if ff.ha_camera_password is defined %}
+          FF_HA_CAMERA_PASSWORD={{ ff.ha_camera_password | to_json }}
+          {% endif %}
       no_log: true
       notify: Restart server
 
@@ -240,6 +243,16 @@
         mode: "0755"
       notify: Launcher changed
 
+    - name: Host firewall (inbound default-deny; HA may reach the camera feed port)
+      ansible.builtin.copy:
+        src: files/family-frame/nftables.conf
+        dest: /etc/nftables.conf
+        owner: root
+        group: root
+        mode: "0755"
+        validate: nft -c -f %s
+      notify: Reload firewall
+
     - name: Panel power helper (wlopm off while the wall sleeps; started by the launcher)
       ansible.builtin.copy:
         src: files/family-frame/ff-display.sh
@@ -296,6 +309,11 @@
       register: ff_pkill
       changed_when: ff_pkill.rc == 0
       failed_when: ff_pkill.rc > 1 # 1 = Chromium wasn't running
+
+    - name: Reload firewall
+      ansible.builtin.command: nft -f /etc/nftables.conf
+      changed_when: true
+      when: not ansible_check_mode
 
     - name: Launcher changed
       ansible.builtin.debug:
