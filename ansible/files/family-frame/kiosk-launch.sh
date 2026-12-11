@@ -13,6 +13,9 @@ flock -n 9 || { echo "kiosk-launch: already running" >&2; exit 0; }
 # The panel's power at night (ff-display.sh: wlopm off while the wall sleeps). Its own lock keeps one copy.
 [ -x /opt/family-frame/ff-display.sh ] && /opt/family-frame/ff-display.sh 9>&- &  # 9>&-: never holds the launcher's lock
 
+# AirPlay to the frame (ff-airplay.sh: shairport-sync through this session's PipeWire). Its own lock too.
+[ -x /opt/family-frame/ff-airplay.sh ] && /opt/family-frame/ff-airplay.sh 9>&- &
+
 PLACEHOLDER="file:///opt/family-frame/placeholder/index.html"
 PROFILE="$HOME/.local/share/ff-chromium"
 

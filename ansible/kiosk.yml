@@ -176,6 +176,67 @@
         daemon_reload: true
       when: not ansible_check_mode
 
+    # --- AirPlay (G) ---------------------------------------------------------
+    # shairport-sync runs in the kiosk session (ff-airplay.sh), not as the packaged system service, so it
+    # shares the session's PipeWire with Chromium. What's playing reaches the server as UDP on localhost.
+    - name: AirPlay receiver package
+      ansible.builtin.apt:
+        name: shairport-sync
+        state: present
+
+    - name: The packaged system service stays off (the kiosk session runs it)
+      ansible.builtin.systemd_service:
+        name: shairport-sync
+        enabled: false
+        state: stopped
+        masked: true
+      when: not ansible_check_mode
+
+    - name: No AirPlay pipe folder any more (one-time cleanup; metadata is UDP now)
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop: [/etc/tmpfiles.d/family-frame-airplay.conf, /run/family-frame-airplay]
+
+    - name: No AirPlay group any more (one-time cleanup)
+      ansible.builtin.group:
+        name: ff-airplay
+        state: absent
+
+    - name: AirPlay settings
+      ansible.builtin.copy:
+        src: files/family-frame/shairport-sync.conf
+        dest: /etc/family-frame/shairport-sync.conf
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: AirPlay launcher (started by the kiosk launcher)
+      ansible.builtin.copy:
+        src: files/family-frame/ff-airplay.sh
+        dest: /opt/family-frame/ff-airplay.sh
+        owner: root
+        group: root
+        mode: "0755"
+      notify: Launcher changed
+
+    - name: Chromium policy folder
+      ansible.builtin.file:
+        path: /etc/chromium/policies/managed
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Chromium may use the microphone for the frame's own page only (Intercom)
+      ansible.builtin.copy:
+        src: files/family-frame/chromium-policy.json
+        dest: /etc/chromium/policies/managed/family-frame.json
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Restart kiosk
+
     # --- Server -------------------------------------------------------------
     - name: Server user (no login, no sudo)
       ansible.builtin.user:
