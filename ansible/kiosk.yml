@@ -240,6 +240,15 @@
         mode: "0755"
       notify: Launcher changed
 
+    - name: Panel power helper (wlopm off while the wall sleeps; started by the launcher)
+      ansible.builtin.copy:
+        src: files/family-frame/ff-display.sh
+        dest: /opt/family-frame/ff-display.sh
+        owner: root
+        group: root
+        mode: "0755"
+      notify: Launcher changed
+
     - name: Is kiosk.env still the preview's link into /run?
       ansible.builtin.stat:
         path: /etc/family-frame/kiosk.env
