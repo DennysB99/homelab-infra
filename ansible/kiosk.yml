@@ -54,6 +54,9 @@
           {% if ff.ha_camera_password is defined %}
           FF_HA_CAMERA_PASSWORD={{ ff.ha_camera_password | to_json }}
           {% endif %}
+          {% if ff.mqtt_password is defined %}
+          FF_MQTT_PASSWORD={{ ff.mqtt_password | to_json }}
+          {% endif %}
       no_log: true
       notify: Restart server
 
