@@ -316,6 +316,33 @@
         state: absent
         purge: true
 
+    # The system log lived in memory only (no /var/log/journal), so a reboot (e.g. 04:00 updates)
+    # wiped why something broke overnight. Kept on disk now, capped (added 2026-12-14).
+    - name: System log folder on disk
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: systemd-journal
+        mode: "2755"
+      loop:
+        - /var/log/journal
+        - /etc/systemd/journald.conf.d
+      notify: Restart journald
+
+    - name: Keep the system log across restarts (200 MB, one month at most)
+      ansible.builtin.copy:
+        dest: /etc/systemd/journald.conf.d/family-frame.conf
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          [Journal]
+          Storage=persistent
+          SystemMaxUse=200M
+          MaxRetentionSec=1month
+      notify: Restart journald
+
     # --- Kiosk --------------------------------------------------------------
     - name: Kiosk launcher (waits for the server after a boot)
       ansible.builtin.copy:
@@ -395,6 +422,11 @@
 
     - name: Reload firewall
       ansible.builtin.command: nft -f /etc/nftables.conf
+      changed_when: true
+      when: not ansible_check_mode
+
+    - name: Restart journald
+      ansible.builtin.shell: systemctl restart systemd-journald && journalctl --flush
       changed_when: true
       when: not ansible_check_mode
 
