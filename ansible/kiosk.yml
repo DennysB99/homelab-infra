@@ -297,6 +297,25 @@
         daemon_reload: true
       when: not ansible_check_mode # a dry run hasn't installed the unit file
 
+    # --- Console and leftovers from the Pi's desktop days (cleaned 2026-12-14) ---
+    # Screen 1 used to log in as primeexe (sudo) by itself: a keyboard on the Pi was a root shell.
+    # The wall is user `frame` on its own screen (greetd), so screen 1 now asks for a login.
+    # Raspberry Pi Connect stays: it's a user service of primeexe (lingering), not this login.
+    - name: No automatic console login on screen 1
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/systemd/system/getty@tty1.service.d/autologin.conf
+        - /etc/systemd/system/getty@tty1.service.d
+      notify: Console login changed
+
+    - name: Desktop leftovers stay uninstalled (the wall uses Chromium)
+      ansible.builtin.apt:
+        name: [firefox, rpi-userguide]
+        state: absent
+        purge: true
+
     # --- Kiosk --------------------------------------------------------------
     - name: Kiosk launcher (waits for the server after a boot)
       ansible.builtin.copy:
@@ -377,6 +396,13 @@
     - name: Reload firewall
       ansible.builtin.command: nft -f /etc/nftables.conf
       changed_when: true
+      when: not ansible_check_mode
+
+    - name: Console login changed
+      ansible.builtin.systemd_service:
+        name: getty@tty1
+        state: restarted
+        daemon_reload: true
       when: not ansible_check_mode
 
     - name: Launcher changed
