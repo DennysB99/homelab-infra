@@ -8,7 +8,9 @@
 # Values come from secrets.yaml (family_frame) via SOPS and are never printed.
 # The secrets file is root-only: systemd reads it before starting the server as
 # ff-server, so the kiosk user `frame` (which runs Chromium) cannot read it.
-# iCloud is added once its part of the app exists (5.4).
+# These are the starting values. Sign-ins can also be saved on the frame from a
+# phone (Settings → Connections); a value saved there is kept until the value
+# here changes, so the newest wins (family-frame docs/CONNECTIONS.md).
 # The app itself is copied to /opt/family-frame/app by family-frame/deploy.sh.
 # ==============================================================================
 - name: Family Frame kiosk
