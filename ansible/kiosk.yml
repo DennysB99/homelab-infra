@@ -353,7 +353,7 @@
         mode: "0755"
       notify: Launcher changed
 
-    - name: Host firewall (inbound default-deny; HA may reach the camera feed port)
+    - name: Host firewall (inbound default-deny; HA may reach the camera feed port, phones the setup page)
       ansible.builtin.copy:
         src: files/family-frame/nftables.conf
         dest: /etc/nftables.conf
