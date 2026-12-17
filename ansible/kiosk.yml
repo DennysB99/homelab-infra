@@ -299,6 +299,39 @@
         daemon_reload: true
       when: not ansible_check_mode # a dry run hasn't installed the unit file
 
+    # --- Wi-Fi (Settings → Wi-Fi on the wall) ----------------------------------
+    # The wall can join a network itself. The Wi-Fi country is already US (cfg80211.ieee80211_regdom
+    # on the kernel command line); the radio was switched off, so no network could be found.
+    - name: The server may scan, join and forget Wi-Fi networks (polkit, ff-server only)
+      ansible.builtin.copy:
+        src: files/family-frame/50-family-frame-wifi.rules
+        dest: /etc/polkit-1/rules.d/50-family-frame-wifi.rules
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Is the Wi-Fi radio on?
+      ansible.builtin.command: nmcli radio wifi
+      register: ff_wifi_radio
+      changed_when: false
+      check_mode: false # read-only, so it also runs in a dry run
+
+    - name: Wi-Fi radio on (it only joins networks saved on the frame)
+      ansible.builtin.command: nmcli radio wifi on
+      when: ff_wifi_radio.stdout != "enabled"
+
+    # --- NVMe on the 52Pi P33 (PoE+ and M.2 HAT) ---------------------------------
+    # 2026-12-16: one second after the Wi-Fi radio first came on, the NVMe dropped out (no new program
+    # could start until a power cycle). The link was forced to PCIe Gen 3, which 52Pi only guarantees at
+    # Gen 2; Gen 2 leaves margin for a power dip or radio noise. Takes effect at the next reboot.
+    # PSU_MAX_CURRENT stays unset on purpose: 52Pi suggests 5000, but the P33 gives 4.5 A, and 5000 would
+    # let USB draw 1.6 A instead of 0.6 A (tried and removed 2026-12-16).
+    - name: NVMe link at PCIe Gen 2 (what the P33 is certified for)
+      ansible.builtin.lineinfile:
+        path: /boot/firmware/config.txt
+        regexp: '^dtparam=pciex1_gen='
+        line: dtparam=pciex1_gen=2
+
     # --- Console and leftovers from the Pi's desktop days (cleaned 2026-12-14) ---
     # Screen 1 used to log in as primeexe (sudo) by itself: a keyboard on the Pi was a root shell.
     # The wall is user `frame` on its own screen (greetd), so screen 1 now asks for a login.
