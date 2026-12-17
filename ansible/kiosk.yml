@@ -300,8 +300,8 @@
       when: not ansible_check_mode # a dry run hasn't installed the unit file
 
     # --- Wi-Fi (Settings → Wi-Fi on the wall) ----------------------------------
-    # The wall can join a network itself. The Wi-Fi country is already US (cfg80211.ieee80211_regdom
-    # on the kernel command line); the radio was switched off, so no network could be found.
+    # The server may scan, join and forget Wi-Fi networks (the page works with any Wi-Fi device, e.g. a USB
+    # adapter). The Pi's own Wi-Fi chip is OFF, see below.
     - name: The server may scan, join and forget Wi-Fi networks (polkit, ff-server only)
       ansible.builtin.copy:
         src: files/family-frame/50-family-frame-wifi.rules
@@ -310,27 +310,38 @@
         group: root
         mode: "0644"
 
-    - name: Is the Wi-Fi radio on?
-      ansible.builtin.command: nmcli radio wifi
-      register: ff_wifi_radio
-      changed_when: false
-      check_mode: false # read-only, so it also runs in a dry run
-
-    - name: Wi-Fi radio on (it only joins networks saved on the frame)
-      ansible.builtin.command: nmcli radio wifi on
-      when: ff_wifi_radio.stdout != "enabled"
-
     # --- NVMe on the 52Pi P33 (PoE+ and M.2 HAT) ---------------------------------
-    # 2026-12-16: one second after the Wi-Fi radio first came on, the NVMe dropped out (no new program
-    # could start until a power cycle). The link was forced to PCIe Gen 3, which 52Pi only guarantees at
-    # Gen 2; Gen 2 leaves margin for a power dip or radio noise. Takes effect at the next reboot.
+    # 2026-12-16: the NVMe (Realtek RTS5765DL, DRAM-less) dropped off the PCIe bus again and again, on PoE
+    # and on USB-C, at Gen 3 and Gen 2, before and after reseating the ribbon: but only ever with the Pi's
+    # own Wi-Fi radio on (the first time, one second after it was switched on; the Pi had run for months
+    # with it off). Others see the same with stacked NVMe HATs: the onboard Wi-Fi and the PCIe ribbon don't
+    # get along, and the reports with Wi-Fi off are the long stable ones (HA community thread 901797).
+    # So: the Wi-Fi chip off at boot (a USB Wi-Fi adapter on an extension cable can take its place), the
+    # link at Gen 2 (what 52Pi certifies), and the PCIe/NVMe power saving off (Raspberry Pi's advice for
+    # DRAM-less drives that drop off with ASPM L1, raspberrypi/linux#7861). All take effect at the next reboot.
     # PSU_MAX_CURRENT stays unset on purpose: 52Pi suggests 5000, but the P33 gives 4.5 A, and 5000 would
     # let USB draw 1.6 A instead of 0.6 A (tried and removed 2026-12-16).
+    - name: The Pi's own Wi-Fi chip off (it knocks the NVMe off the PCIe bus)
+      ansible.builtin.lineinfile:
+        path: /boot/firmware/config.txt
+        regexp: '^dtoverlay=disable-wifi'
+        line: dtoverlay=disable-wifi
+
     - name: NVMe link at PCIe Gen 2 (what the P33 is certified for)
       ansible.builtin.lineinfile:
         path: /boot/firmware/config.txt
         regexp: '^dtparam=pciex1_gen='
         line: dtparam=pciex1_gen=2
+
+    - name: No PCIe link power saving (ASPM) and no NVMe power states (APST)
+      ansible.builtin.lineinfile:
+        path: /boot/firmware/cmdline.txt
+        regexp: '^(?!.*{{ item | regex_escape }})(.*\S)\s*$'
+        line: '\1 {{ item }}'
+        backrefs: true
+      loop:
+        - pcie_aspm=off
+        - nvme_core.default_ps_max_latency_us=0
 
     # --- Console and leftovers from the Pi's desktop days (cleaned 2026-12-14) ---
     # Screen 1 used to log in as primeexe (sudo) by itself: a keyboard on the Pi was a root shell.
