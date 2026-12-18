@@ -20,6 +20,9 @@
   vars:
     ff: "{{ lookup('community.sops.sops', playbook_dir ~ '/../secrets.yaml', extract='[\"family_frame\"]') | from_yaml }}"
     ff_debug_port: false
+    # The Pi's own Wi-Fi chip. Off: it knocked the NVMe off the PCIe bus (2026-12-16). true only for a
+    # supervised test (-e ff_onboard_wifi=true): the chip loads, the radio stays off until switched on.
+    ff_onboard_wifi: false
     # The camera service runs (AI Camera plugged in and checked, 6.2 on 2026-12-10).
     ff_camera: true
     # Degrees to turn the picture clockwise so people stand upright (0, 90, 180, 270), or auto: the camera
@@ -321,11 +324,12 @@
     # DRAM-less drives that drop off with ASPM L1, raspberrypi/linux#7861). All take effect at the next reboot.
     # PSU_MAX_CURRENT stays unset on purpose: 52Pi suggests 5000, but the P33 gives 4.5 A, and 5000 would
     # let USB draw 1.6 A instead of 0.6 A (tried and removed 2026-12-16).
-    - name: The Pi's own Wi-Fi chip off (it knocks the NVMe off the PCIe bus)
+    - name: The Pi's own Wi-Fi chip off (it knocks the NVMe off the PCIe bus), unless testing it
       ansible.builtin.lineinfile:
         path: /boot/firmware/config.txt
         regexp: '^dtoverlay=disable-wifi'
         line: dtoverlay=disable-wifi
+        state: "{{ 'absent' if ff_onboard_wifi | bool else 'present' }}"
 
     - name: NVMe link at PCIe Gen 2 (what the P33 is certified for)
       ansible.builtin.lineinfile:
