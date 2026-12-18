@@ -20,9 +20,11 @@
   vars:
     ff: "{{ lookup('community.sops.sops', playbook_dir ~ '/../secrets.yaml', extract='[\"family_frame\"]') | from_yaml }}"
     ff_debug_port: false
-    # The Pi's own Wi-Fi chip. Off: it knocked the NVMe off the PCIe bus (2026-12-16). true only for a
-    # supervised test (-e ff_onboard_wifi=true): the chip loads, the radio stays off until switched on.
-    ff_onboard_wifi: false
+    # The Pi's own Wi-Fi chip. Since 2026-12-18 the frame runs on Wi-Fi only (no cable, USB-C power), so
+    # this must stay true: false switches the chip off and cuts the frame off the network until the cable
+    # is plugged back in. History: on 2026-12-16/17 Wi-Fi use knocked the NVMe off the PCIe bus at times;
+    # at Gen 1 (below) with ASPM/APST off and firmware-brcm80211 held at 20250410-2 it has been clean since.
+    ff_onboard_wifi: true
     # The camera service runs (AI Camera plugged in and checked, 6.2 on 2026-12-10).
     ff_camera: true
     # Degrees to turn the picture clockwise so people stand upright (0, 90, 180, 270), or auto: the camera
@@ -331,11 +333,13 @@
         line: dtoverlay=disable-wifi
         state: "{{ 'absent' if ff_onboard_wifi | bool else 'present' }}"
 
-    - name: NVMe link at PCIe Gen 2 (what the P33 is certified for)
+    # Gen 2 is what the P33 is certified for, but with the Wi-Fi chip on, the Gen 2 link's noise blocks 2.4 GHz
+    # joins (ASSOC-REJECT status 16); at Gen 1 the joins work (tested 2026-12-17/18).
+    - name: NVMe link at PCIe Gen 2, or Gen 1 when the Pi's own Wi-Fi is on
       ansible.builtin.lineinfile:
         path: /boot/firmware/config.txt
         regexp: '^dtparam=pciex1_gen='
-        line: dtparam=pciex1_gen=2
+        line: "dtparam=pciex1_gen={{ 1 if ff_onboard_wifi | bool else 2 }}"
 
     - name: No PCIe link power saving (ASPM) and no NVMe power states (APST)
       ansible.builtin.lineinfile:
