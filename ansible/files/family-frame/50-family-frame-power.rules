@@ -1,0 +1,17 @@
+// Family Frame (managed by Ansible, kiosk.yml): Settings → Frame Status → Restart / Shut Down on the wall.
+// The server (user ff-server) may ask systemd-logind to reboot or power off the Pi, without a password,
+// even with other sessions logged in (the kiosk user, greetd, ssh) or an inhibitor held (Chromium).
+// Only these actions and only that user (server/routes/power.ts in family-frame).
+polkit.addRule(function (action, subject) {
+  var allowed = [
+    "org.freedesktop.login1.reboot",
+    "org.freedesktop.login1.reboot-multiple-sessions",
+    "org.freedesktop.login1.reboot-ignore-inhibit",
+    "org.freedesktop.login1.power-off",
+    "org.freedesktop.login1.power-off-multiple-sessions",
+    "org.freedesktop.login1.power-off-ignore-inhibit",
+  ];
+  if (subject.user === "ff-server" && allowed.indexOf(action.id) >= 0) {
+    return polkit.Result.YES;
+  }
+});

@@ -315,6 +315,15 @@
         group: root
         mode: "0644"
 
+    # --- Restart / Shut Down (Settings → Frame Status on the wall) ----------------
+    - name: The server may restart and shut down the Pi (polkit, ff-server only)
+      ansible.builtin.copy:
+        src: files/family-frame/50-family-frame-power.rules
+        dest: /etc/polkit-1/rules.d/50-family-frame-power.rules
+        owner: root
+        group: root
+        mode: "0644"
+
     # --- NVMe on the 52Pi P33 (PoE+ and M.2 HAT) ---------------------------------
     # 2026-12-16: the NVMe (Realtek RTS5765DL, DRAM-less) dropped off the PCIe bus again and again, on PoE
     # and on USB-C, at Gen 3 and Gen 2, before and after reseating the ribbon: but only ever with the Pi's
