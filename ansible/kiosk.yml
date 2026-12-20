@@ -333,8 +333,8 @@
     # So: the Wi-Fi chip off at boot (a USB Wi-Fi adapter on an extension cable can take its place), the
     # link at Gen 2 (what 52Pi certifies), and the PCIe/NVMe power saving off (Raspberry Pi's advice for
     # DRAM-less drives that drop off with ASPM L1, raspberrypi/linux#7861). All take effect at the next reboot.
-    # PSU_MAX_CURRENT stays unset on purpose: 52Pi suggests 5000, but the P33 gives 4.5 A, and 5000 would
-    # let USB draw 1.6 A instead of 0.6 A (tried and removed 2026-12-16).
+    # PSU_MAX_CURRENT stays unset on purpose: 52Pi suggested 5000 for the P33 (tried and removed 2026-12-16).
+    # Since 2026-12-19 USB power is opened up another way, usb_max_current_enable below.
     - name: The Pi's own Wi-Fi chip off (it knocks the NVMe off the PCIe bus), unless testing it
       ansible.builtin.lineinfile:
         path: /boot/firmware/config.txt
@@ -349,6 +349,17 @@
         path: /boot/firmware/config.txt
         regexp: '^dtparam=pciex1_gen='
         line: "dtparam=pciex1_gen={{ 1 if ff_onboard_wifi | bool else 2 }}"
+
+    # Since 2026-12-19 the system drive is in a USB enclosure and the Pi sits inside the Waveshare 27" housing,
+    # powered by the monitor's own board. That board doesn't speak USB PD, so the Pi assumes a 3 A supply,
+    # limits USB to 0.6 A and refuses to boot from USB (it stops at "USB boot requires high current"). This
+    # tells it to trust the supply: 1.6 A for USB. Tested 2026-12-19: 5.09 V, no under-voltage. A 27 W
+    # official supply would make it unnecessary, but keep it: without it the frame doesn't boot from the drive.
+    - name: Trust the supply for USB boot (the monitor's board powers the Pi without USB PD)
+      ansible.builtin.lineinfile:
+        path: /boot/firmware/config.txt
+        regexp: '^usb_max_current_enable='
+        line: usb_max_current_enable=1
 
     - name: No PCIe link power saving (ASPM) and no NVMe power states (APST)
       ansible.builtin.lineinfile:
