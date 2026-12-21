@@ -41,9 +41,11 @@ while true; do
   [ -r /etc/family-frame/kiosk.env ] && . /etc/family-frame/kiosk.env
   URL=$(page)
   started=$(date +%s)
+  # The wall plays sound without a touch first: a kitchen timer restored after a reload must still ring.
   chromium --kiosk --ozone-platform=wayland --user-data-dir="$PROFILE" \
     --noerrdialogs --disable-infobars --disable-session-crashed-bubble --no-first-run \
-    --overscroll-history-navigation=0 --disable-pinch --password-store=basic $FF_CHROMIUM_EXTRA "$URL"
+    --overscroll-history-navigation=0 --disable-pinch --password-store=basic \
+    --autoplay-policy=no-user-gesture-required $FF_CHROMIUM_EXTRA "$URL"
   # Chromium returning almost at once means something else holds the profile: back off.
   if [ $(( $(date +%s) - started )) -lt 5 ]; then sleep 30; else sleep 2; fi
 done
