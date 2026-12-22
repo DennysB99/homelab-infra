@@ -437,7 +437,20 @@
         validate: nft -c -f %s
       notify: Reload firewall
 
-    - name: Panel power helper (wlopm off while the wall sleeps; started by the launcher)
+    - name: Backlight control over HDMI (DDC; the panel answers on its I2C bus, probed 2026-12-21)
+      ansible.builtin.apt:
+        name: ddcutil
+        install_recommends: false
+
+    - name: The kiosk user may reach the panel's I2C bus (takes effect at the next login, i.e. a reboot)
+      ansible.builtin.user:
+        name: frame
+        groups: [i2c]
+        append: true
+        create_home: false
+      notify: Launcher changed
+
+    - name: Panel power and backlight helper (wlopm off while the wall sleeps, ddcutil brightness; started by the launcher)
       ansible.builtin.copy:
         src: files/family-frame/ff-display.sh
         dest: /opt/family-frame/ff-display.sh
