@@ -33,6 +33,8 @@
     ff_camera_dir: /opt/family-frame/camera
     ff_opencv_models: https://github.com/opencv/opencv_zoo/raw/main/models
     ff_data: /var/lib/family-frame
+    # The Pi 5's CPU limit in MHz (its own default is 2400): see "CPU capped" below.
+    ff_arm_freq: 2000
     ff_preview_db: /home/primeexe/ff-preview/ff.sqlite
   tasks:
     - name: /etc/family-frame exists
@@ -360,6 +362,17 @@
         path: /boot/firmware/config.txt
         regexp: '^usb_max_current_enable='
         line: usb_max_current_enable=1
+
+    # 2026-12-28 15:06 the frame went dark while the 3D view was in use and stayed off until unplugged (the Pi's
+    # power chip cutting out, not a freeze: the 1-minute watchdog didn't restart it). The power log's last seconds:
+    # core current spikes up to 5.65 A at 2.4 GHz with the 5 V rail sagging to 4.94 V on the monitor's board.
+    # Capping the CPU at 2.0 GHz lowers those peaks until the Pi gets its own 27 W supply. Takes effect at reboot.
+    - name: CPU capped at {{ ff_arm_freq }} MHz (lower current peaks on the monitor board's supply)
+      ansible.builtin.lineinfile:
+        path: /boot/firmware/config.txt
+        regexp: '^arm_freq='
+        line: "arm_freq={{ ff_arm_freq }}"
+      tags: [cpu] # runs on its own without the SOPS secrets: --tags cpu
 
     - name: No PCIe link power saving (ASPM) and no NVMe power states (APST)
       ansible.builtin.lineinfile:
