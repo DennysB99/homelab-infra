@@ -471,6 +471,7 @@
         group: root
         mode: "0755"
       notify: Launcher changed
+      tags: [display] # runs on its own without the SOPS secrets: --tags display
 
     - name: Is kiosk.env still the preview's link into /run?
       ansible.builtin.stat:

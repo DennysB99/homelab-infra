@@ -6,6 +6,8 @@
 #                                panel's own backlight over DDC (ddcutil, VCP 0x10; user "frame" is in
 #                                group i2c). ?applied= reports what was last set, so the wall stops dimming
 #                                its picture while this works and starts again if it stops.
+#   GET /api/alive (every 10 s)  "frozen" once the page has shown no sign of life for 3 minutes with the screen
+#                                on → Chromium is closed, and kiosk-launch.sh opens it again.
 # Anything unclear (server down, odd answer) means on: a dark wall must never be stuck.
 # The backlight is only written when the level changes (the monitor may save every write).
 LOCK="${XDG_RUNTIME_DIR:-/tmp}/ff-display.lock"
@@ -19,6 +21,7 @@ if command -v ddcutil >/dev/null 2>&1; then
 fi
 
 last=""
+round=0
 level=""   # what the backlight was last set to (empty until a write has worked)
 while true; do
   want=$(curl -sf --max-time 2 http://127.0.0.1:8787/api/display 2>/dev/null)
@@ -34,6 +37,16 @@ while true; do
            ddcutil --bus "$bus" --noverify setvcp 10 "$b" >/dev/null 2>&1 && level="$b"
          fi ;;
     esac
+  fi
+  round=$((round + 1))
+  if [ "$round" -ge 10 ]; then
+    round=0
+    if [ "$(curl -sf --max-time 2 http://127.0.0.1:8787/api/alive 2>/dev/null)" = "frozen" ]; then
+      echo "ff-display: the page is frozen, restarting Chromium" >&2
+      pkill -u "$(id -u)" -x chromium
+      sleep 5
+      pkill -KILL -u "$(id -u)" -x chromium -o --older 20
+    fi
   fi
   sleep 1
 done
