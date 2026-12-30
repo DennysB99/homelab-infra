@@ -3,12 +3,6 @@
 # ==============================================================================
 # Safely extracts IPs and strips the "sensitive" flag so the terminal isn't muted.
 locals {
-  amp_secrets = {
-    oidc_client_id     = local.secrets.amp.oidc_client_id
-    oidc_client_secret = local.secrets.amp.oidc_client_secret
-    license_key        = try(local.secrets.amp.license_key, "")
-  }
-
   master_ip = nonsensitive([for name, ip in local.secrets.virtual_machines.k3s_cluster : ip if can(regex("master", name))][0])
 
   # Moving AMP to DMZ VLAN
@@ -104,6 +98,11 @@ resource "proxmox_virtual_environment_vm" "docker_nodes" {
 
   stop_on_destroy = true
 
+  # App data lives on this VM's own disk: refuse any plan that would delete or replace it.
+  lifecycle {
+    prevent_destroy = true
+  }
+
   disk {
     datastore_id = "local-lvm"
     interface    = "scsi0"
@@ -156,6 +155,11 @@ resource "proxmox_virtual_environment_vm" "amp_node" {
 
   stop_on_destroy = true
 
+  # .ampdata is on the NAS, but the AMP install is on this disk: refuse any plan that would delete or replace the VM.
+  lifecycle {
+    prevent_destroy = true
+  }
+
   disk {
     datastore_id = "local-lvm"
     interface    = "scsi0"
@@ -180,7 +184,39 @@ resource "proxmox_virtual_environment_vm" "amp_node" {
 # ==============================================================================
 # SECTION 3: MANIFEST GENERATORS (THE BRIDGE)
 # ==============================================================================
-resource "local_file" "ansible_inventory" {
+# These files used to be local_file resources. Forget the old ones without deleting
+# anything: they share a path with the new ones, so a delete could remove the new file.
+# The blocks can go once this has been applied.
+removed {
+  from = local_file.ansible_inventory
+  lifecycle {
+    destroy = false
+  }
+}
+
+removed {
+  from = local_file.authentik_manifest
+  lifecycle {
+    destroy = false
+  }
+}
+
+removed {
+  from = local_file.media_compose
+  lifecycle {
+    destroy = false
+  }
+}
+
+removed {
+  from = local_file.backup_compose
+  lifecycle {
+    destroy = false
+  }
+}
+
+# No secrets in here: site.yml reads them from secrets.yaml (SOPS) itself.
+resource "local_sensitive_file" "ansible_inventory" {
   content = <<-EOT
     [master]
     %{for name, ip in local.secrets.virtual_machines.k3s_cluster~}
@@ -213,22 +249,17 @@ resource "local_file" "ansible_inventory" {
     [all:vars]
     ansible_user=${local.secrets.ansible.user}
     ansible_ssh_private_key_file=${local.secrets.ansible.private_key_file}
-    ansible_become_pass=${local.secrets.ansible.password}
     ansible_ssh_common_args='-o StrictHostKeyChecking=no'
     nfs_server=${local.secrets.storage.nfs_server}
     nfs_path=${local.secrets.storage.nfs_path}
-    tailscale_client_id=${local.secrets.tailscale.client_id}
-    tailscale_client_secret=${local.secrets.tailscale.client_secret}
-    amp_oidc_client_id=${local.amp_secrets.oidc_client_id}
-    amp_oidc_client_secret=${local.amp_secrets.oidc_client_secret}
-    amp_license_key=${local.amp_secrets.license_key}
 
   EOT
 
-  filename = "${path.module}/../ansible/hosts.ini"
+  filename        = "${path.module}/../ansible/hosts.ini"
+  file_permission = "0600"
 }
 
-resource "local_file" "authentik_manifest" {
+resource "local_sensitive_file" "authentik_manifest" {
   content = templatefile("${path.module}/../kubernetes/apps/authentik.yaml.tftpl", {
     nfs_server        = local.secrets.storage.nfs_server
     nfs_path          = local.secrets.storage.nfs_path
@@ -237,11 +268,12 @@ resource "local_file" "authentik_manifest" {
     postgres_user     = local.secrets.authentik.postgres_user
     postgres_password = local.secrets.authentik.postgres_password
   })
-  filename = "${path.module}/../kubernetes/apps/authentik.yaml"
+  filename        = "${path.module}/../kubernetes/apps/authentik.yaml"
+  file_permission = "0600"
 }
 
-resource "local_file" "media_compose" {
-  content  = <<EOT
+resource "local_sensitive_file" "media_compose" {
+  content         = <<EOT
 services:
   gluetun:
     image: qmcgaw/gluetun:latest
@@ -259,12 +291,11 @@ services:
       - VPN_PORT_FORWARDING=on
       - VPN_PORT_FORWARDING_PROVIDER=protonvpn
       - VPN_PORT_FORWARDING_STATUS_FILE=/gluetun/forwarded_port
+      - FIREWALL=on
     volumes:
       - /var/lib/docker-data/gluetun:/gluetun
     ports:
       - "8080:8080" # qBittorrent Web UI
-      - "6881:6881" # torrent TCP
-      - "6881:6881/udp" # torrent UDP
     restart: unless-stopped
 
   qbittorrent:
@@ -281,7 +312,8 @@ services:
       - /mnt/HDDs/media:/data
     restart: unless-stopped
     depends_on:
-      - gluetun
+      gluetun:
+        condition: service_healthy
 
   qbportweaver:
     image: snoringdragon/gluetun-qbittorrent-port-manager:latest
@@ -297,7 +329,10 @@ services:
       - /var/lib/docker-data/gluetun:/tmp/gluetun:ro
     restart: unless-stopped
     depends_on:
-      - qbittorrent
+      gluetun:
+        condition: service_healthy
+      qbittorrent:
+        condition: service_started
 
   prowlarr:
     image: lscr.io/linuxserver/prowlarr:latest
@@ -475,11 +510,12 @@ services:
       - WATCHTOWER_CLEANUP=true
       - WATCHTOWER_POLL_INTERVAL=86400
 EOT
-  filename = "${path.module}/../docker/media/docker-compose.yml"
+  filename        = "${path.module}/../docker/media/docker-compose.yml"
+  file_permission = "0600"
 }
 
-resource "local_file" "backup_compose" {
-  content  = <<EOT
+resource "local_sensitive_file" "backup_compose" {
+  content         = <<EOT
 services:
   kopia:
     image: kopia/kopia:latest
@@ -502,16 +538,17 @@ services:
       - /var/lib/kopia/config:/app/config
       - /var/lib/kopia/cache:/app/cache
 EOT
-  filename = "${path.module}/../docker/backup/docker-compose.yml"
+  filename        = "${path.module}/../docker/backup/docker-compose.yml"
+  file_permission = "0600"
 }
 
 
 resource "null_resource" "deploy_media_compose" {
-  depends_on = [local_file.media_compose, local_file.backup_compose, null_resource.ansible_provision]
+  depends_on = [local_sensitive_file.media_compose, local_sensitive_file.backup_compose, null_resource.ansible_provision]
 
   triggers = {
-    compose_hash = local_file.media_compose.content_sha256
-    backup_hash  = local_file.backup_compose.content_sha256
+    compose_hash = local_sensitive_file.media_compose.content_sha256
+    backup_hash  = local_sensitive_file.backup_compose.content_sha256
   }
 
   provisioner "local-exec" {
@@ -520,38 +557,57 @@ resource "null_resource" "deploy_media_compose" {
       SSH_USER  = local.secrets.ansible.user
       SSH_KEY   = local.secrets.ansible.private_key_file
       DOCKER_IP = local.secrets.virtual_machines.docker_hosts["docker-core-01"]
-      SUDO_PASS = local.secrets.ansible.password
     }
 
+    # Stops at the first error, so a failed step fails the apply. The new compose files are
+    # checked before anything is stopped. They hold secrets: they go straight to a root-only
+    # file over SSH, never through /tmp.
     command = <<-EOT
-      echo "🚀 Copying Media and Backup Compose stacks to Docker host..."
-      scp -i "$SSH_KEY" -o StrictHostKeyChecking=no ${local_file.media_compose.filename} "$SSH_USER"@"$DOCKER_IP":/tmp/docker-compose-media.yml
-      scp -i "$SSH_KEY" -o StrictHostKeyChecking=no ${local_file.backup_compose.filename} "$SSH_USER"@"$DOCKER_IP":/tmp/docker-compose-backup.yml
+      set -euo pipefail
 
-      echo "📦 Moving to final location and starting containers..."
-      ssh -i "$SSH_KEY" -o StrictHostKeyChecking=no "$SSH_USER"@"$DOCKER_IP" "
-        echo '$SUDO_PASS' | sudo -S mkdir -p /var/lib/docker-data &&
-        echo '$SUDO_PASS' | sudo -S chown -R debian:debian /var/lib/docker-data &&
-        if [ -d /mnt/HDDs/docker-data ] && [ ! -d /var/lib/docker-data/plex ]; then
-          echo '📂 Migrating existing configurations from NFS to local storage...' &&
-          echo '$SUDO_PASS' | sudo -S cp -rp /mnt/HDDs/docker-data/. /var/lib/docker-data/ &&
-          echo '$SUDO_PASS' | sudo -S chown -R debian:debian /var/lib/docker-data;
-        fi &&
-        echo '$SUDO_PASS' | sudo -S mkdir -p /var/lib/docker-data/n8n &&
-        echo '$SUDO_PASS' | sudo -S chown -R debian:debian /var/lib/docker-data/n8n &&
-        echo '$SUDO_PASS' | sudo -S mkdir -p /var/lib/docker-data/media &&
-        echo '$SUDO_PASS' | sudo -S cp /tmp/docker-compose-media.yml /var/lib/docker-data/media/docker-compose.yml &&
-        echo '$SUDO_PASS' | sudo -S docker compose -f /var/lib/docker-data/media/docker-compose.yml down || true &&
-        echo '$SUDO_PASS' | sudo -S docker compose -f /var/lib/docker-data/media/docker-compose.yml up -d --remove-orphans &&
+      on_host() {
+        ssh -i "$SSH_KEY" -o BatchMode=yes -o StrictHostKeyChecking=no "$SSH_USER@$DOCKER_IP" "$@"
+      }
 
-        echo '💾 Deploying Kopia Backup stack...' &&
-        echo '$SUDO_PASS' | sudo -S mkdir -p /var/lib/kopia &&
-        echo '$SUDO_PASS' | sudo -S chown -R debian:debian /var/lib/kopia &&
-        echo '$SUDO_PASS' | sudo -S mkdir -p /var/lib/docker-data/backup &&
-        echo '$SUDO_PASS' | sudo -S cp /tmp/docker-compose-backup.yml /var/lib/docker-data/backup/docker-compose.yml &&
-        echo '$SUDO_PASS' | sudo -S docker compose -f /var/lib/docker-data/backup/docker-compose.yml down || true &&
-        echo '$SUDO_PASS' | sudo -S docker compose -f /var/lib/docker-data/backup/docker-compose.yml up -d --remove-orphans
-      "
+      echo "📁 Preparing folders on the Docker host..."
+      on_host 'bash -s' <<'REMOTE'
+      set -euo pipefail
+      sudo -n rm -f /tmp/docker-compose-media.yml /tmp/docker-compose-backup.yml # left by older deploys
+      sudo -n mkdir -p /var/lib/docker-data
+      if [ -d /mnt/HDDs/docker-data ] && [ ! -d /var/lib/docker-data/plex ]; then
+        echo "📂 Migrating existing configurations from NFS to local storage..."
+        sudo -n cp -rp /mnt/HDDs/docker-data/. /var/lib/docker-data/
+      fi
+      sudo -n mkdir -p /var/lib/docker-data/n8n /var/lib/docker-data/media /var/lib/docker-data/backup /var/lib/kopia
+      sudo -n chown -R debian:debian /var/lib/docker-data /var/lib/kopia
+      REMOTE
+
+      echo "🚀 Copying and checking the compose files..."
+      on_host "sudo -n sh -c 'umask 077; rm -f /var/lib/docker-data/media/new.yml; cat > /var/lib/docker-data/media/new.yml'" < "${local_sensitive_file.media_compose.filename}"
+      on_host "sudo -n sh -c 'umask 077; rm -f /var/lib/docker-data/backup/new.yml; cat > /var/lib/docker-data/backup/new.yml'" < "${local_sensitive_file.backup_compose.filename}"
+
+      on_host 'bash -s' <<'REMOTE'
+      set -euo pipefail
+      for stack in media backup; do
+        cd "/var/lib/docker-data/$stack"
+        sudo -n docker compose -f new.yml config --quiet </dev/null
+      done
+      for stack in media backup; do
+        cd "/var/lib/docker-data/$stack"
+        sudo -n mv -f new.yml docker-compose.yml
+      done
+
+      # Kopia first, so a VPN problem in the media stack can't hold up the backups.
+      echo "💾 Starting the Kopia backup stack (restarts only if it changed)..."
+      cd /var/lib/docker-data/backup
+      sudo -n docker compose -f docker-compose.yml up -d --remove-orphans </dev/null
+
+      echo "📦 Restarting the media stack..."
+      cd /var/lib/docker-data/media
+      sudo -n docker compose -f docker-compose.yml down </dev/null
+      sudo -n docker compose -f docker-compose.yml up -d --remove-orphans </dev/null
+      echo "✅ Media and backup stacks are up."
+      REMOTE
     EOT
   }
 }
@@ -608,10 +664,10 @@ resource "null_resource" "wait_for_ssh" {
 
 # STAGE 2: Run Ansible Playbook
 resource "null_resource" "ansible_provision" {
-  depends_on = [null_resource.wait_for_ssh, local_file.ansible_inventory]
+  depends_on = [null_resource.wait_for_ssh, local_sensitive_file.ansible_inventory]
 
   triggers = {
-    inventory_hash = local_file.ansible_inventory.content_sha256
+    inventory_hash = local_sensitive_file.ansible_inventory.content_sha256
     playbook_hash  = filesha256("${path.module}/../ansible/site.yml")
   }
 
@@ -625,12 +681,12 @@ resource "null_resource" "ansible_provision" {
 resource "null_resource" "kubernetes_setup" {
   depends_on = [
     null_resource.ansible_provision,
-    local_file.authentik_manifest
+    local_sensitive_file.authentik_manifest
   ]
 
   triggers = {
     manifest_hash = sha256(join("", [
-      local_file.authentik_manifest.content,
+      local_sensitive_file.authentik_manifest.content,
       filesha256("${path.module}/../kubernetes/system/traefik-dashboard-ingress.yaml"),
       filesha256("${path.module}/../kubernetes/system/cloudflared.yaml"),
       filesha256("${path.module}/../kubernetes/system/external-bridge.yaml")
@@ -642,17 +698,16 @@ resource "null_resource" "kubernetes_setup" {
     environment = {
       SSH_USER  = local.secrets.ansible.user
       SSH_KEY   = local.secrets.ansible.private_key_file
-      SUDO_PASS = local.secrets.ansible.password
       MASTER_IP = local.master_ip
     }
 
     command = <<-EOT
       echo "🔑 Fetching Kubeconfig..."
-      while ! ssh -i "$SSH_KEY" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null "$SSH_USER"@$MASTER_IP "echo \"$SUDO_PASS\" | sudo -S test -s /etc/rancher/k3s/k3s.yaml" >/dev/null 2>&1; do
+      while ! ssh -i "$SSH_KEY" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null "$SSH_USER"@$MASTER_IP "sudo -n test -s /etc/rancher/k3s/k3s.yaml" >/dev/null 2>&1; do
         sleep 5
       done
 
-      ssh -i "$SSH_KEY" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null "$SSH_USER"@$MASTER_IP "echo \"$SUDO_PASS\" | sudo -S cat /etc/rancher/k3s/k3s.yaml" | sed "s/127.0.0.1/$MASTER_IP/g" > ~/.kube/config
+      ssh -i "$SSH_KEY" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null "$SSH_USER"@$MASTER_IP "sudo -n cat /etc/rancher/k3s/k3s.yaml" | sed "s/127.0.0.1/$MASTER_IP/g" > ~/.kube/config
 
       echo "🚦 Configuring Traefik..."
       kubectl apply -f ${path.module}/../kubernetes/system/traefik-config.yaml
