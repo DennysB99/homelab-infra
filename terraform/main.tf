@@ -281,7 +281,8 @@ resource "local_sensitive_file" "media_compose" {
   content         = <<EOT
 services:
   gluetun:
-    image: qmcgaw/gluetun:latest
+    # This build has no version tag: the digest is what pins it.
+    image: qmcgaw/gluetun:latest@sha256:c82194893755302d2c4207e8a1a78a465eda14ca905e840b67b52bd248e82c44
     container_name: gluetun
     cap_add:
       - NET_ADMIN
@@ -304,7 +305,7 @@ services:
     restart: unless-stopped
 
   qbittorrent:
-    image: lscr.io/linuxserver/qbittorrent:latest
+    image: lscr.io/linuxserver/qbittorrent:5.3.2_v2.1.3-ls497@sha256:5f60c84225b8798b5e5d80773b5f9788858062ae925984be76718bea912f32a7
     container_name: qbittorrent
     network_mode: service:gluetun
     environment:
@@ -321,7 +322,8 @@ services:
         condition: service_healthy
 
   qbportweaver:
-    image: snoringdragon/gluetun-qbittorrent-port-manager:latest
+    # This build has no version tag: the digest is what pins it.
+    image: snoringdragon/gluetun-qbittorrent-port-manager:latest@sha256:679b7a92c494f93b78ad37ef24f3a261e73d0a1a52505ad4f1e39580eedfa14f
     container_name: qbportweaver
     network_mode: service:gluetun
     environment:
@@ -340,7 +342,7 @@ services:
         condition: service_started
 
   prowlarr:
-    image: lscr.io/linuxserver/prowlarr:latest
+    image: lscr.io/linuxserver/prowlarr:3.2.1.5871-ls175@sha256:1e7ebf860496bf38d1fd2886a8589ec13b833f56f41e5a02f2ced826292673ae
     container_name: prowlarr
     environment:
       - PUID=1000
@@ -353,7 +355,7 @@ services:
     restart: unless-stopped
 
   flaresolverr:
-    image: ghcr.io/flaresolverr/flaresolverr:latest
+    image: ghcr.io/flaresolverr/flaresolverr:v3.5.2@sha256:c80ae007ce2ccdcd217a12426e4f039ef763ff90738c808d38810c3e59323767
     container_name: flaresolverr
     environment:
       - LOG_LEVEL=info
@@ -363,7 +365,7 @@ services:
     restart: unless-stopped
 
   sonarr:
-    image: lscr.io/linuxserver/sonarr:latest
+    image: lscr.io/linuxserver/sonarr:4.0.20.3014-ls11@sha256:d6bac2bcea29983e4588289bfcea8264639a7f2fce5d2a71af2c4283c15e9293
     container_name: sonarr
     environment:
       - PUID=1000
@@ -377,7 +379,7 @@ services:
     restart: unless-stopped
 
   radarr:
-    image: lscr.io/linuxserver/radarr:latest
+    image: lscr.io/linuxserver/radarr:7.1.2.11103-ls333@sha256:19c62708aa10459ab1a71261e0b3d4827f619a08a6b0d9b10deea854b587f25a
     container_name: radarr
     environment:
       - PUID=1000
@@ -391,7 +393,7 @@ services:
     restart: unless-stopped
 
   seanime:
-    image: umagistr/seanime:latest
+    image: umagistr/seanime:v3.10.6@sha256:b2bbf54e19c339451d189cf119f7e020a8b43f6e4f1a15587100fb4418b0e9ad
     container_name: seanime
     command: ["/app/seanime", "--host", "0.0.0.0"]
     environment:
@@ -405,7 +407,7 @@ services:
     restart: unless-stopped
 
   bazarr:
-    image: lscr.io/linuxserver/bazarr:latest
+    image: lscr.io/linuxserver/bazarr:v1.6.3-ls379@sha256:492fc7168d647b0e01d4b1ebe4189f5d860aa67f58672cb91ea92bfd450831d9
     container_name: bazarr
     environment:
       - PUID=1000
@@ -419,7 +421,7 @@ services:
     restart: unless-stopped
 
   recyclarr:
-    image: ghcr.io/recyclarr/recyclarr:latest
+    image: ghcr.io/recyclarr/recyclarr:8.3.2@sha256:55afe316d3e4e4e3b9120cef7c79436b1b5311f6a18d4ef4b7653e720499c90a
     container_name: recyclarr
     environment:
       - PUID=1000
@@ -430,7 +432,7 @@ services:
     restart: unless-stopped
 
   plex:
-    image: lscr.io/linuxserver/plex:latest
+    image: lscr.io/linuxserver/plex:1.43.6.11212-fa660d0cd-ls340@sha256:61b02a5581f539c418fd3aea890852ca35609ca8f47dba84283586cc168a1292
     container_name: plex
     environment:
       - PUID=1000
@@ -448,7 +450,7 @@ services:
     restart: unless-stopped
 
   seerr:
-    image: ghcr.io/seerr-team/seerr:latest
+    image: ghcr.io/seerr-team/seerr:v3.5.2@sha256:aadee014b40e28cf9aa4928bc9d1183a6eb08f8c44d543cddc9efdcb16549be2
     container_name: seerr
     environment:
       - PUID=1000
@@ -462,7 +464,7 @@ services:
     restart: unless-stopped
 
   tautulli:
-    image: lscr.io/linuxserver/tautulli:latest
+    image: lscr.io/linuxserver/tautulli:v2.19.2-ls257@sha256:c8a800191a2d221642d436673f3bf3d08d39797dc71414e728499f8482cb3ef7
     container_name: tautulli
     environment:
       - PUID=1000
@@ -475,7 +477,7 @@ services:
     restart: unless-stopped
 
   sabnzbd:
-    image: lscr.io/linuxserver/sabnzbd:latest
+    image: lscr.io/linuxserver/sabnzbd:5.2.1-ls290@sha256:4d4ed164011a0f0ba287604e01cd0fb17115060b0c29824c025bcdac0292a11c
     container_name: sabnzbd
     environment:
       - PUID=1000
@@ -489,7 +491,7 @@ services:
     restart: unless-stopped
 
   n8n:
-    image: docker.n8n.io/n8nio/n8n:latest
+    image: docker.n8n.io/n8nio/n8n:3.7.8@sha256:17c429f174cac6406a9a6167323bbe1e27716df09cab6e170cfba20384d2ebce
     container_name: n8n
     restart: unless-stopped
     ports:
@@ -504,16 +506,6 @@ services:
       - NODES_EXCLUDE=[]
     volumes:
       - /var/lib/docker-data/n8n:/home/node/.n8n
-
-  watchtower:
-    image: ghcr.io/nicholas-fedor/watchtower:latest
-    container_name: watchtower
-    restart: unless-stopped
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
-    environment:
-      - WATCHTOWER_CLEANUP=true
-      - WATCHTOWER_POLL_INTERVAL=86400
 EOT
   filename        = "${path.module}/../docker/media/docker-compose.yml"
   file_permission = "0600"
@@ -523,7 +515,7 @@ resource "local_sensitive_file" "backup_compose" {
   content         = <<EOT
 services:
   kopia:
-    image: kopia/kopia:latest
+    image: kopia/kopia:0.23.1@sha256:89fd95ee2942880ca00eae964266958a394421ddbdf69bca62e38afc55f5900e
     container_name: kopia
     command:
       - server
