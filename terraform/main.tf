@@ -702,7 +702,7 @@ resource "null_resource" "kubernetes_setup" {
 
   triggers = {
     manifest_hash = sha256(join("", concat(
-      [local_sensitive_file.authentik_manifest.content],
+      [local_sensitive_file.authentik_manifest.content, local.secrets.cloudflare.tunnel_token],
       [for f in local.system_manifests : filesha256("${path.module}/../kubernetes/system/${f}")]
     )))
   }
@@ -750,16 +750,25 @@ resource "null_resource" "kubernetes_setup" {
       wait_for "the Kubernetes API" 300 kubectl get nodes
       wait_for "Traefik's resource types" 600 kubectl get crd ingressroutes.traefik.io ingressroutetcps.traefik.io middlewares.traefik.io
 
+      # Read here with sops, because passing it in would make OpenTofu hide all of this step's output.
+      echo "🔐 Checking the Cloudflare tunnel secret..."
+      token=$(sops -d --extract '["cloudflare"]["tunnel_token"]' "${path.module}/../secrets.yaml")
+      [ -n "$token" ] || { echo "❌ cloudflare.tunnel_token in secrets.yaml is empty."; exit 1; }
+      live=$(kubectl get secret cloudflare-tunnel-token -n kube-system --ignore-not-found -o jsonpath='{.data.token}')
+      if [ "$live" != "$(printf %s "$token" | base64 | tr -d '\n')" ]; then
+        printf %s "$token" | kubectl create secret generic cloudflare-tunnel-token -n kube-system --from-file=token=/dev/stdin --dry-run=client -o yaml \
+          | kubectl apply --server-side --force-conflicts -f -
+        # Running pods keep the old token until they restart.
+        if [ -n "$(kubectl get deployment cloudflared -n kube-system --ignore-not-found -o name)" ]; then
+          kubectl rollout restart deployment/cloudflared -n kube-system
+        fi
+      fi
+
       echo "🚀 Applying manifests..."
       kubectl apply -f "${path.module}/../kubernetes/apps/authentik.yaml"
       for f in ${join(" ", local.system_manifests)}; do
         kubectl apply -f "${path.module}/../kubernetes/system/$f"
       done
-
-      if ! kubectl get secret cloudflare-tunnel-token -n kube-system >/dev/null; then
-        echo "❌ The Cloudflare tunnel needs the secret cloudflare-tunnel-token in kube-system. It isn't in this repo: create it by hand, then apply again."
-        exit 1
-      fi
 
       echo "⏳ Waiting for the apps to be ready..."
       for d in authentik-postgres authentik-redis authentik-server authentik-worker; do
