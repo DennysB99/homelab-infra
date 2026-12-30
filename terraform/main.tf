@@ -8,12 +8,16 @@ locals {
   # Moving AMP to DMZ VLAN
   amp_ip = "10.0.4.40"
 
-  # Concatenates both K3s, Docker, and AMP IPs so we can clear SSH keys for everything!
-  all_ips = nonsensitive(join(" ", concat(
-    values(local.secrets.virtual_machines.k3s_cluster),
-    values(local.secrets.virtual_machines.docker_hosts),
-    [local.amp_ip]
-  )))
+  # Every VM's address and ID, for saving SSH host keys (Section 4, stage 1).
+  vm_hosts = merge(
+    { for name, vm in proxmox_virtual_environment_vm.k3s_nodes : name => {
+      id = vm.id, ip = nonsensitive(local.secrets.virtual_machines.k3s_cluster[name])
+    } },
+    { for name, vm in proxmox_virtual_environment_vm.docker_nodes : name => {
+      id = vm.id, ip = nonsensitive(local.secrets.virtual_machines.docker_hosts[name])
+    } },
+    { amp-core-01 = { id = proxmox_virtual_environment_vm.amp_node.id, ip = local.amp_ip } }
+  )
 }
 
 # ==============================================================================
@@ -216,6 +220,7 @@ removed {
 }
 
 # No secrets in here: site.yml reads them from secrets.yaml (SOPS) itself.
+# ansible_host_key_checking is set here because it beats ANSIBLE_HOST_KEY_CHECKING=False in a shell.
 resource "local_sensitive_file" "ansible_inventory" {
   content = <<-EOT
     [master]
@@ -249,7 +254,7 @@ resource "local_sensitive_file" "ansible_inventory" {
     [all:vars]
     ansible_user=${local.secrets.ansible.user}
     ansible_ssh_private_key_file=${local.secrets.ansible.private_key_file}
-    ansible_ssh_common_args='-o StrictHostKeyChecking=no'
+    ansible_host_key_checking=true
     nfs_server=${local.secrets.storage.nfs_server}
     nfs_path=${local.secrets.storage.nfs_path}
 
@@ -566,7 +571,7 @@ resource "null_resource" "deploy_media_compose" {
       set -euo pipefail
 
       on_host() {
-        ssh -i "$SSH_KEY" -o BatchMode=yes -o StrictHostKeyChecking=no "$SSH_USER@$DOCKER_IP" "$@"
+        ssh -i "$SSH_KEY" -o BatchMode=yes -o StrictHostKeyChecking=yes "$SSH_USER@$DOCKER_IP" "$@"
       }
 
       echo "📁 Preparing folders on the Docker host..."
@@ -616,55 +621,63 @@ resource "null_resource" "deploy_media_compose" {
 # SECTION 4: THE ORCHESTRATOR (MODULAR STAGES)
 # ==============================================================================
 
-# STAGE 1: Wait for SSH and Clean Fingerprints
-resource "null_resource" "wait_for_ssh" {
+# STAGE 1: Wait for SSH and save each VM's host key
+# A new VM's key is saved to ~/.ssh/known_hosts on first contact. After that, every connection
+# must show the same key. A key is forgotten only when its VM is destroyed or rebuilt here, so a
+# key that changes for any other reason stops the apply.
+resource "null_resource" "ssh_host_key" {
+  for_each = local.vm_hosts
+
   triggers = {
-    cluster_instance_ids = join(",", concat(
-      [for vm in proxmox_virtual_environment_vm.k3s_nodes : vm.id],
-      [for vm in proxmox_virtual_environment_vm.docker_nodes : vm.id],
-      [proxmox_virtual_environment_vm.amp_node.id]
-    ))
+    vm_id = each.value.id
+    ip    = each.value.ip
   }
 
   provisioner "local-exec" {
     interpreter = ["/bin/bash", "-c"]
     environment = {
-      SSH_USER = local.secrets.ansible.user
-      SSH_KEY  = local.secrets.ansible.private_key_file
-      ALL_IPS  = local.all_ips
+      # Not secrets (a user name and a file path). Marked so, or OpenTofu hides the messages below.
+      SSH_USER = nonsensitive(local.secrets.ansible.user)
+      SSH_KEY  = nonsensitive(local.secrets.ansible.private_key_file)
+      VM_NAME  = each.key
+      VM_IP    = self.triggers.ip
     }
 
+    # lockf: VMs run in parallel and share known_hosts.
     command = <<-EOT
-      echo "⏳ Waiting for ALL VMs to boot (Verbose Check)..."
-      for ip in $ALL_IPS; do
-        (
-          # Clear stale fingerprints
-          ssh-keygen -R $ip >/dev/null 2>&1 || true
-
-          echo "   🔍 Checking $ip..."
-          while true; do
-            ssh -i "$SSH_KEY" -o ConnectTimeout=2 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null "$SSH_USER"@$ip 'echo "ready"' >/dev/null 2>&1
-            if [ $? -eq 0 ]; then
-              echo "✅ $ip is online!"
-              break
-            fi
-            # Optional: echo "   ... $ip still waiting"
-            sleep 5
-          done
-        ) &
+      echo "⏳ Waiting for $VM_NAME ($VM_IP)..."
+      SECONDS=0
+      while true; do
+        out=$(lockf -k ~/.ssh/known_hosts.lock ssh -i "$SSH_KEY" -o BatchMode=yes -o ConnectTimeout=2 -o StrictHostKeyChecking=accept-new "$SSH_USER@$VM_IP" true 2>&1) && break
+        case "$out" in
+          *"Host key verification failed"*)
+            echo "❌ $VM_NAME ($VM_IP) shows a different SSH host key from the saved one. Stopping."
+            echo "   Compare it with the key in the VM's Proxmox console before trusting it:"
+            echo "   ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub"
+            exit 1 ;;
+        esac
+        if [ $SECONDS -gt 900 ]; then
+          echo "❌ $VM_NAME ($VM_IP) can't be reached after 15 minutes: $out"
+          exit 1
+        fi
+        sleep 5
       done
-
-      wait
-      echo "☕ Settle delay: Waiting 10 seconds..."
-      sleep 10
-      echo "✅ All VMs are online and stable!"
+      echo "✅ $VM_NAME is online. Saved host key:"
+      ssh-keygen -l -F "$VM_IP" | grep -i ed25519 || true
     EOT
+  }
+
+  provisioner "local-exec" {
+    when        = destroy
+    interpreter = ["/bin/bash", "-c"]
+    environment = { VM_IP = self.triggers.ip }
+    command     = "lockf -k ~/.ssh/known_hosts.lock ssh-keygen -R \"$VM_IP\" >/dev/null 2>&1 || true"
   }
 }
 
 # STAGE 2: Run Ansible Playbook
 resource "null_resource" "ansible_provision" {
-  depends_on = [null_resource.wait_for_ssh, local_sensitive_file.ansible_inventory]
+  depends_on = [null_resource.ssh_host_key, local_sensitive_file.ansible_inventory]
 
   triggers = {
     inventory_hash = local_sensitive_file.ansible_inventory.content_sha256
@@ -673,7 +686,7 @@ resource "null_resource" "ansible_provision" {
 
   provisioner "local-exec" {
     interpreter = ["/bin/bash", "-c"]
-    command     = "cd ${path.module}/../ansible && ANSIBLE_HOST_KEY_CHECKING=False ansible-playbook -i hosts.ini site.yml"
+    command     = "cd ${path.module}/../ansible && ansible-playbook -i hosts.ini site.yml"
   }
 }
 
@@ -703,11 +716,14 @@ resource "null_resource" "kubernetes_setup" {
 
     command = <<-EOT
       echo "🔑 Fetching Kubeconfig..."
-      while ! ssh -i "$SSH_KEY" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null "$SSH_USER"@$MASTER_IP "sudo -n test -s /etc/rancher/k3s/k3s.yaml" >/dev/null 2>&1; do
+      # Stop here if the master's identity can't be confirmed; the loop below would never end.
+      ssh -i "$SSH_KEY" -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=yes "$SSH_USER"@$MASTER_IP true || exit 1
+
+      while ! ssh -i "$SSH_KEY" -o BatchMode=yes -o StrictHostKeyChecking=yes "$SSH_USER"@$MASTER_IP "sudo -n test -s /etc/rancher/k3s/k3s.yaml" >/dev/null 2>&1; do
         sleep 5
       done
 
-      ssh -i "$SSH_KEY" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null "$SSH_USER"@$MASTER_IP "sudo -n cat /etc/rancher/k3s/k3s.yaml" | sed "s/127.0.0.1/$MASTER_IP/g" > ~/.kube/config
+      ssh -i "$SSH_KEY" -o BatchMode=yes -o StrictHostKeyChecking=yes "$SSH_USER"@$MASTER_IP "sudo -n cat /etc/rancher/k3s/k3s.yaml" | sed "s/127.0.0.1/$MASTER_IP/g" > ~/.kube/config
 
       echo "🚦 Configuring Traefik..."
       kubectl apply -f ${path.module}/../kubernetes/system/traefik-config.yaml
