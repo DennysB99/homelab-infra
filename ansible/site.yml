@@ -1,5 +1,29 @@
 ---
 # ==============================================================================
+# PLAY 0: Secrets from secrets.yaml (SOPS), decrypted once here on the control machine
+# and kept in memory only. Needs SOPS_AGE_KEY in the environment (see README.md).
+# ==============================================================================
+- name: Load secrets
+  hosts: all:!kiosk
+  gather_facts: false
+  tags: always
+  vars:
+    sops_file: "{{ playbook_dir }}/../secrets.yaml"
+    sops_ansible: "{{ lookup('community.sops.sops', sops_file, extract='[\"ansible\"]') | from_yaml }}"
+    sops_tailscale: "{{ lookup('community.sops.sops', sops_file, extract='[\"tailscale\"]') | from_yaml }}"
+    sops_amp: "{{ lookup('community.sops.sops', sops_file, extract='[\"amp\"]') | from_yaml }}"
+  tasks:
+    - name: Keep the secrets this playbook uses (every host gets them from this one run)
+      ansible.builtin.set_fact:
+        ansible_become_pass: "{{ sops_ansible.password }}"
+        tailscale_client_secret: "{{ sops_tailscale.client_secret }}"
+        amp_oidc_client_id: "{{ sops_amp.oidc_client_id }}"
+        amp_oidc_client_secret: "{{ sops_amp.oidc_client_secret }}"
+        amp_license_key: "{{ sops_amp.license_key | default('') }}"
+      run_once: true
+      no_log: true
+
+# ==============================================================================
 # PLAY 1: Runs on every server node (kiosks are excluded: no Tailscale/NFS there)
 # ==============================================================================
 - name: Pre-flight Checks and Dependencies
@@ -313,6 +337,7 @@
         - { key: 'Login.OIDCRoleNamePrefix', value: 'AMP_' }
         - { key: 'Login.OIDCUsernameClaim', value: 'preferred_username' }
       when: amp_oidc_client_id is defined
+      no_log: true
       notify: Restart AMP ADS01
 
     - name: Configure AMP Deployment License Key

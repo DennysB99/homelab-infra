@@ -1,6 +1,8 @@
 # Local .terraform directories and runtime binaries
 .terraform/
 .terraform.*
+# The provider lock file is committed, so every machine gets the same provider builds
+!terraform/.terraform.lock.hcl
 ansible/hosts.ini
 .pkrvars.hcl
 
@@ -17,6 +19,9 @@ kubernetes/apps/kuma-ingress-watcher.yaml
 docker/media/docker-compose.yml
 docker/backup/docker-compose.yml
 docker/magic-frame/docker-compose.yml
+
+# Plaintext copies that editor SOPS extensions leave next to secrets.yaml
+.decrypted~*
 
 # Any local private cryptographic keys or text files
 *.txt
