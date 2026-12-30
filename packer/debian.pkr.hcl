@@ -26,7 +26,7 @@ source "proxmox-iso" "debian" {
   username    = var.proxmox_username
   token       = var.proxmox_api_token
   node        = "pve"
-  insecure_skip_tls_verify = true
+  insecure_skip_tls_verify = false
 
   boot_iso {
     type     = "ide"

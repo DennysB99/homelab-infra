@@ -29,7 +29,7 @@ locals {
 provider "proxmox" {
   endpoint  = local.secrets.proxmox.api_url
   api_token = "${local.secrets.proxmox.username}=${local.secrets.proxmox.api_token}"
-  insecure  = true
+  insecure  = false # the Mac must know the name "pve" and trust its certificate
 
   ssh {
     agent = true
