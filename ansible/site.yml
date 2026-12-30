@@ -38,16 +38,30 @@
 
     - name: Expand LVM partition and filesystem to fill virtual disk
       shell: |
-        if lsblk | grep -q "debian--vg-root"; then
-          growpart /dev/sda 2 || true
-          growpart /dev/sda 5 || true
-          pvresize /dev/sda5 || true
-          lvextend -l +100%FREE /dev/debian-vg/root || true
-          resize2fs /dev/debian-vg/root || true
+        set -euo pipefail
+        lsblk | grep "debian--vg-root" >/dev/null || exit 0 # not our disk layout
+
+        # growpart also exits non-zero when nothing can grow (NOCHANGE), which is fine.
+        grow() {
+          out=$(growpart /dev/sda "$1" 2>&1) || case "$out" in
+            NOCHANGE*) ;;
+            *) echo "growpart /dev/sda $1 failed: $out" >&2; exit 1 ;;
+          esac
+          echo "$out"
+        }
+        grow 2
+        grow 5
+        pvresize /dev/sda5
+        free=$(vgs --noheadings -o vg_free_count debian-vg)
+        if [ "$free" -gt 0 ]; then
+          lvextend -l +100%FREE /dev/debian-vg/root
+          echo "root volume extended"
         fi
+        resize2fs /dev/debian-vg/root
+      args:
+        executable: /bin/bash
       register: expand_disk
-      changed_when: "'changed' in expand_disk.stdout or 'resized' in expand_disk.stdout"
-      failed_when: false
+      changed_when: "'CHANGED:' in expand_disk.stdout or 'root volume extended' in expand_disk.stdout"
 
     - name: Ensure curl is installed
       apt:
@@ -69,9 +83,10 @@
         force_apt_get: yes
 
     - name: Install Tailscale
-      shell: curl -fsSL https://tailscale.com/install.sh | sh
+      shell: set -o pipefail; curl -fsSL https://tailscale.com/install.sh | sh
       args:
         creates: /usr/bin/tailscale
+        executable: /bin/bash
 
     - name: Ensure Tailscale service is enabled
       service:
@@ -80,12 +95,17 @@
         enabled: true
 
     - name: Bring Tailscale up with SSH (OAuth)
-      shell: tailscale up --authkey="{{ tailscale_client_secret }}" --ssh --hostname="{{ inventory_hostname }}" --advertise-tags=tag:server --accept-routes --accept-dns
+      shell: tailscale up --timeout=60s --authkey="{{ tailscale_client_secret }}" --ssh --hostname="{{ inventory_hostname }}" --advertise-tags=tag:server --accept-routes --accept-dns
       when: tailscale_client_secret is defined and tailscale_client_secret | length > 0
       register: tailscale_up
       changed_when: tailscale_up.rc == 0
-      failed_when: false
+      failed_when: false # reported by the next task, which can show the reason without the key
       no_log: true
+
+    - name: Stop if Tailscale didn't connect
+      fail:
+        msg: "tailscale up failed: {{ (tailscale_up.stderr | default('no output', true)) | replace(tailscale_client_secret, '<key>') | regex_replace('tskey-[^\\s\"]+', '<key>') }}"
+      when: tailscale_up.rc is defined and tailscale_up.rc != 0
 
 # ==============================================================================
 # PLAY 2: Runs ONLY on the Master node
@@ -97,9 +117,10 @@
     k3s_version: v1.35.5+k3s1 # new nodes only; keep the same in both plays
   tasks:
     - name: Install K3s on Master
-      shell: curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION="{{ k3s_version }}" sh -
+      shell: set -o pipefail; curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION="{{ k3s_version }}" sh -
       args:
         creates: /usr/local/bin/k3s
+        executable: /bin/bash
 
     - name: Wait for node-token to be generated
       wait_for:
@@ -135,7 +156,10 @@
 
     - name: Install K3s agent and join Master
       shell: |
+        set -o pipefail
         curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION="{{ k3s_version }}" K3S_URL=https://10.0.50.20:6443 K3S_TOKEN="{{ worker_node_token.content | b64decode | trim }}" sh -
+      args:
+        executable: /bin/bash
       when: not k3s_agent_installed.stat.exists
 
 # ==============================================================================
@@ -319,7 +343,6 @@
         name: amp
         groups: docker
         append: true
-      ignore_errors: true
 
     - name: Configure AMP OIDC (SSO) settings
       lineinfile:
@@ -362,3 +385,10 @@
   handlers:
     - name: Restart AMP ADS01
       shell: "sudo -u amp ampinstmgr -q ADS01 || true && sleep 10 && sudo -u amp TERM=xterm ampinstmgr -s ADS01"
+
+    - name: Check that AMP's panel came back
+      listen: Restart AMP ADS01
+      wait_for:
+        port: 8080
+        timeout: 120
+        msg: "AMP's panel (ADS01) didn't come back on port 8080 within 2 minutes"
