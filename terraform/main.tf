@@ -683,6 +683,17 @@ resource "null_resource" "ansible_provision" {
 }
 
 # STAGE 3: Kubernetes Setup & App Deployment
+# Applied in this order. A change to any of them triggers a deploy.
+locals {
+  system_manifests = [
+    "traefik-config.yaml",
+    "traefik-dashboard-ingress.yaml",
+    "external-bridge.yaml",
+    "minecraft-route.yaml",
+    "cloudflared.yaml",
+  ]
+}
+
 resource "null_resource" "kubernetes_setup" {
   depends_on = [
     null_resource.ansible_provision,
@@ -690,44 +701,72 @@ resource "null_resource" "kubernetes_setup" {
   ]
 
   triggers = {
-    manifest_hash = sha256(join("", [
-      local_sensitive_file.authentik_manifest.content,
-      filesha256("${path.module}/../kubernetes/system/traefik-dashboard-ingress.yaml"),
-      filesha256("${path.module}/../kubernetes/system/cloudflared.yaml"),
-      filesha256("${path.module}/../kubernetes/system/external-bridge.yaml")
-    ]))
+    manifest_hash = sha256(join("", concat(
+      [local_sensitive_file.authentik_manifest.content],
+      [for f in local.system_manifests : filesha256("${path.module}/../kubernetes/system/${f}")]
+    )))
   }
 
   provisioner "local-exec" {
     interpreter = ["/bin/bash", "-c"]
     environment = {
-      SSH_USER  = local.secrets.ansible.user
-      SSH_KEY   = local.secrets.ansible.private_key_file
+      # Not secrets. Marked so, or OpenTofu hides the messages below.
+      SSH_USER  = nonsensitive(local.secrets.ansible.user)
+      SSH_KEY   = nonsensitive(local.secrets.ansible.private_key_file)
       MASTER_IP = local.master_ip
     }
 
     command = <<-EOT
-      echo "🔑 Fetching Kubeconfig..."
-      # Stop here if the master's identity can't be confirmed; the loop below would never end.
-      ssh -i "$SSH_KEY" -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=yes "$SSH_USER"@$MASTER_IP true || exit 1
+      set -euo pipefail
 
-      while ! ssh -i "$SSH_KEY" -o BatchMode=yes -o StrictHostKeyChecking=yes "$SSH_USER"@$MASTER_IP "sudo -n test -s /etc/rancher/k3s/k3s.yaml" >/dev/null 2>&1; do
-        sleep 5
+      # wait_for <what> <seconds> <command...>: retries until it works, fails when time is up.
+      wait_for() {
+        what=$1; limit=$2; shift 2; SECONDS=0
+        until "$@" >/dev/null 2>&1; do
+          if [ $SECONDS -ge $limit ]; then
+            echo "❌ Gave up after $limit seconds waiting for $what."
+            "$@" || true
+            exit 1
+          fi
+          sleep 5
+        done
+      }
+      on_master() {
+        ssh -i "$SSH_KEY" -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=yes "$SSH_USER@$MASTER_IP" "$@"
+      }
+
+      echo "🔑 Fetching Kubeconfig..."
+      on_master true # stops here if the master's identity can't be confirmed
+      wait_for "k3s to write its kubeconfig" 600 on_master "sudo -n test -s /etc/rancher/k3s/k3s.yaml"
+
+      # Replaced only once the new one is complete, so a dropped connection can't empty it.
+      umask 077
+      mkdir -p ~/.kube
+      on_master "sudo -n cat /etc/rancher/k3s/k3s.yaml" | sed "s/127.0.0.1/$MASTER_IP/g" > ~/.kube/config.new
+      mv -f ~/.kube/config.new ~/.kube/config
+      export KUBECONFIG=~/.kube/config
+
+      # On a new cluster, Traefik adds its own resource types a little after k3s starts.
+      wait_for "the Kubernetes API" 300 kubectl get nodes
+      wait_for "Traefik's resource types" 600 kubectl get crd ingressroutes.traefik.io ingressroutetcps.traefik.io middlewares.traefik.io
+
+      echo "🚀 Applying manifests..."
+      kubectl apply -f "${path.module}/../kubernetes/apps/authentik.yaml"
+      for f in ${join(" ", local.system_manifests)}; do
+        kubectl apply -f "${path.module}/../kubernetes/system/$f"
       done
 
-      ssh -i "$SSH_KEY" -o BatchMode=yes -o StrictHostKeyChecking=yes "$SSH_USER"@$MASTER_IP "sudo -n cat /etc/rancher/k3s/k3s.yaml" | sed "s/127.0.0.1/$MASTER_IP/g" > ~/.kube/config
+      if ! kubectl get secret cloudflare-tunnel-token -n kube-system >/dev/null; then
+        echo "❌ The Cloudflare tunnel needs the secret cloudflare-tunnel-token in kube-system. It isn't in this repo: create it by hand, then apply again."
+        exit 1
+      fi
 
-      echo "🚦 Configuring Traefik..."
-      kubectl apply -f ${path.module}/../kubernetes/system/traefik-config.yaml
-      kubectl apply -f ${path.module}/../kubernetes/system/traefik-dashboard-ingress.yaml
-      kubectl apply -f ${path.module}/../kubernetes/system/external-bridge.yaml
-
-      echo \"🚀 Deploying Apps...\"
-      kubectl apply -f ${path.module}/../kubernetes/apps/authentik.yaml
-      kubectl apply -f ${path.module}/../kubernetes/system/minecraft-route.yaml
-      kubectl apply -f ${path.module}/../kubernetes/system/cloudflared.yaml
-      echo \"✅ REBUILD COMPLETE!\"
-
+      echo "⏳ Waiting for the apps to be ready..."
+      for d in authentik-postgres authentik-redis authentik-server authentik-worker; do
+        kubectl rollout status "deployment/$d" -n authentik --timeout=600s
+      done
+      kubectl rollout status deployment/cloudflared -n kube-system --timeout=300s
+      echo "✅ Kubernetes is up to date."
     EOT
   }
 }
