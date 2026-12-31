@@ -96,6 +96,13 @@ Deployed via `docker-compose` on `docker-core-01`, featuring:
 
 ---
 
+## 🔒 Security Updates
+
+* **Automatic**: every server installs Debian's security updates nightly (6-7 AM UTC) and clears out old kernels, keeping the running one and the one before it.
+* **Manual**: Docker, Tailscale and other updates (`sudo apt update && sudo apt full-upgrade`), and every restart. `/var/run/reboot-required` exists when a server is waiting for one.
+
+---
+
 ## 💾 Backup Strategy
 
 * **Application Backups (Kopia)**: Deployed on the Docker host, creating deduplicated, encrypted backups of the `/var/lib/docker-data` volumes directly to local NFS backup storage.
