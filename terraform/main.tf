@@ -279,6 +279,21 @@ resource "local_sensitive_file" "authentik_manifest" {
   file_permission = "0600"
 }
 
+resource "local_sensitive_file" "gatus_manifest" {
+  content = templatefile("${path.module}/../kubernetes/apps/gatus.yaml.tftpl", {
+    servers = merge(
+      local.secrets.virtual_machines.k3s_cluster,
+      local.secrets.virtual_machines.docker_hosts,
+      { amp-core-01 = local.amp_ip }
+    )
+    proxmox_ip = "10.0.1.10"
+    nas_ip     = local.secrets.storage.nfs_server
+    sites      = { hass = "/manifest.json", n8n = "/healthz", photos = "/", games = "/" }
+  })
+  filename        = "${path.module}/../kubernetes/apps/gatus.yaml"
+  file_permission = "0600"
+}
+
 resource "local_sensitive_file" "media_compose" {
   content         = <<EOT
 services:
@@ -725,12 +740,13 @@ locals {
 resource "null_resource" "kubernetes_setup" {
   depends_on = [
     null_resource.ansible_provision,
-    local_sensitive_file.authentik_manifest
+    local_sensitive_file.authentik_manifest,
+    local_sensitive_file.gatus_manifest
   ]
 
   triggers = {
     manifest_hash = sha256(join("", concat(
-      [local_sensitive_file.authentik_manifest.content, local.secrets.cloudflare.tunnel_token],
+      [local_sensitive_file.authentik_manifest.content, local_sensitive_file.gatus_manifest.content, local.secrets.cloudflare.tunnel_token],
       [for f in local.system_manifests : filesha256("${path.module}/../kubernetes/system/${f}")]
     )))
   }
@@ -794,6 +810,7 @@ resource "null_resource" "kubernetes_setup" {
 
       echo "🚀 Applying manifests..."
       kubectl apply -f "${path.module}/../kubernetes/apps/authentik.yaml"
+      kubectl apply -f "${path.module}/../kubernetes/apps/gatus.yaml"
       for f in ${join(" ", local.system_manifests)}; do
         kubectl apply -f "${path.module}/../kubernetes/system/$f"
       done
@@ -803,6 +820,7 @@ resource "null_resource" "kubernetes_setup" {
         kubectl rollout status "deployment/$d" -n authentik --timeout=600s
       done
       kubectl rollout status deployment/cloudflared -n kube-system --timeout=300s
+      kubectl rollout status deployment/gatus -n monitoring --timeout=300s
       echo "✅ Kubernetes is up to date."
     EOT
   }

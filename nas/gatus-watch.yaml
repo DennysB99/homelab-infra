@@ -1,0 +1,12 @@
+# Second monitoring copy, in the TrueNAS app "gatus" (its config.d folder). Watches only the main copy and its alert route (Home Assistant).
+endpoints:
+  - name: main-gatus
+    group: watch
+    url: http://10.0.50.20:30287/health
+    interval: 1m
+    conditions: ["[STATUS] == 200", "[BODY].status == UP"]
+  - name: home-assistant
+    group: watch
+    url: http://10.0.1.12:8123/manifest.json
+    interval: 1m
+    conditions: ["[STATUS] == 200"]

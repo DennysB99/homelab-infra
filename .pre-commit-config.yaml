@@ -39,7 +39,7 @@ repos:
         name: No state, inventory or generated files with secrets
         language: fail
         entry: These files hold secrets in plain text and must not be committed
-        files: (\.tfstate|tfplan$|(^|/)\.decrypted~|(^|/)hosts\.ini$|^kubernetes/apps/authentik\.yaml$|^docker/.*/docker-compose\.yml$)
+        files: (\.tfstate|tfplan$|(^|/)\.decrypted~|(^|/)hosts\.ini$|^kubernetes/apps/(authentik|gatus)\.yaml$|^docker/.*/docker-compose\.yml$)
 
       # --- Common mistakes ---
       - id: tofu-fmt

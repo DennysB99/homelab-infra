@@ -103,6 +103,13 @@ Deployed via `docker-compose` on `docker-core-01`, featuring:
 
 ---
 
+## 📈 Monitoring
+
+* **Main copy (Gatus on k3s)**: checks the servers, NAS, Proxmox, main apps and public sites every minute. Dashboard on the home network: `http://<any k3s node>:30287`.
+* **Second copy (Gatus on the NAS, a TrueNAS app)**: separate hardware, watches the main copy and Home Assistant. Its settings are in `nas/gatus-watch.yaml` and are copied to the app's `config.d` folder by hand.
+
+---
+
 ## 💾 Backup Strategy
 
 * **Application Backups (Kopia)**: Deployed on the Docker host, creating deduplicated, encrypted backups of the `/var/lib/docker-data` volumes directly to local NFS backup storage.
