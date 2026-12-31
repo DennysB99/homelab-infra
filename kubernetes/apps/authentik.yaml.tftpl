@@ -330,3 +330,141 @@ spec:
             name: authentik-service
             port:
               number: 80
+
+---
+# ------------------------------------------------------------------------------
+# DAILY DATABASE BACKUP
+# Saves an encrypted copy to the NAS (authentik/backups) and keeps the newest 14.
+# Only the public key is used here, so the cluster can't open its own backups.
+# To read one (needs SOPS_AGE_KEY):
+#   sops decrypt --input-type binary --output-type binary FILE | gunzip
+# ------------------------------------------------------------------------------
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: authentik-backup-pv
+spec:
+  capacity:
+    storage: 5Gi
+  accessModes:
+    - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain
+  claimRef:
+    namespace: authentik
+    name: authentik-backup-pvc
+  mountOptions:
+    - nfsvers=3
+    - nolock
+  nfs:
+    server: ${nfs_server}
+    path: ${nfs_path}/authentik
+
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: authentik-backup-pvc
+  namespace: authentik
+spec:
+  accessModes:
+    - ReadWriteMany
+  storageClassName: ""
+  volumeName: authentik-backup-pv
+  resources:
+    requests:
+      storage: 5Gi
+
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: authentik-db-backup
+  namespace: authentik
+spec:
+  schedule: "30 3 * * *"
+  timeZone: America/New_York
+  concurrencyPolicy: Forbid
+  # If the cluster was off at 3:30, still run it when it's back within 6 hours.
+  startingDeadlineSeconds: 21600
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 900
+      template:
+        metadata:
+          labels:
+            app: authentik-db-backup
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          initContainers:
+          - name: dump
+            image: postgres:16.15-alpine@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685
+            command: ["sh", "-c"]
+            args:
+            - |
+              set -eu -o pipefail
+              pg_dump | gzip > /work/db.sql.gz
+              gunzip -c /work/db.sql.gz | tail -n 10 | grep -q "PostgreSQL database dump complete"
+            env:
+            - name: PGHOST
+              value: postgres
+            - name: PGDATABASE
+              value: "${postgres_name}"
+            - name: PGUSER
+              value: "${postgres_user}"
+            - name: PGPASSWORD
+              value: "${postgres_password}"
+            resources:
+              requests:
+                memory: "64Mi"
+                cpu: "50m"
+              limits:
+                memory: "512Mi"
+            volumeMounts:
+            - name: work
+              mountPath: /work
+          containers:
+          - name: encrypt
+            image: ghcr.io/getsops/sops:v3.13.3-alpine@sha256:ae501277bf742f1662e0f881f43dd8fd6798b489a8058e921dbf6cda597140ea
+            command: ["sh", "-c"]
+            args:
+            - |
+              set -eu -o pipefail
+              umask 077
+              cd /backup
+              rm -f .partial
+              sops encrypt --age "$AGE_RECIPIENT" --input-type binary --output-type binary --filename-override db.bin /work/db.sql.gz > .partial
+              test -s .partial
+              f="authentik-db.$(date -u +%Y%m%d-%H%M%S).sql.gz.enc"
+              mv .partial "$f"
+              # Old copies go only after the new one is saved.
+              ls -1 authentik-db.*.sql.gz.enc | sort -r | tail -n +15 | xargs -r rm -f --
+              echo "saved $f, $(ls -1 authentik-db.*.sql.gz.enc | wc -l) kept"
+            env:
+            - name: AGE_RECIPIENT
+              value: "${age_recipient}"
+            resources:
+              requests:
+                memory: "64Mi"
+                cpu: "50m"
+              limits:
+                memory: "512Mi"
+            volumeMounts:
+            - name: work
+              mountPath: /work
+              readOnly: true
+            - name: backup
+              mountPath: /backup
+              subPath: backups
+          volumes:
+          # The unencrypted dump stays in memory, never on a node's disk.
+          - name: work
+            emptyDir:
+              medium: Memory
+              sizeLimit: 256Mi
+          - name: backup
+            persistentVolumeClaim:
+              claimName: authentik-backup-pvc

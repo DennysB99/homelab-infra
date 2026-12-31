@@ -272,6 +272,8 @@ resource "local_sensitive_file" "authentik_manifest" {
     postgres_name     = local.secrets.authentik.postgres_name
     postgres_user     = local.secrets.authentik.postgres_user
     postgres_password = local.secrets.authentik.postgres_password
+    # Public key for the database backups: the same one that protects secrets.yaml.
+    age_recipient = yamldecode(file("${path.module}/../.sops.yaml")).creation_rules[0].key_groups[0].age[0]
   })
   filename        = "${path.module}/../kubernetes/apps/authentik.yaml"
   file_permission = "0600"
