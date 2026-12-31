@@ -289,6 +289,8 @@ resource "local_sensitive_file" "gatus_manifest" {
     proxmox_ip = "10.0.1.10"
     nas_ip     = local.secrets.storage.nfs_server
     sites      = { hass = "/manifest.json", n8n = "/healthz", photos = "/", games = "/" }
+    webhook_id = local.secrets.home_assistant.gatus_webhook_id
+    ntfy_topic = local.secrets.ntfy.topic
   })
   filename        = "${path.module}/../kubernetes/apps/gatus.yaml"
   file_permission = "0600"

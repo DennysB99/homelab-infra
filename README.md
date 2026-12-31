@@ -106,7 +106,8 @@ Deployed via `docker-compose` on `docker-core-01`, featuring:
 ## 📈 Monitoring
 
 * **Main copy (Gatus on k3s)**: checks the servers, NAS, Proxmox, main apps and public sites every minute. Dashboard on the home network: `http://<any k3s node>:30287`.
-* **Second copy (Gatus on the NAS, a TrueNAS app)**: separate hardware, watches the main copy and Home Assistant. Its settings are in `nas/gatus-watch.yaml` and are copied to the app's `config.d` folder by hand.
+* **Second copy (Gatus on the NAS, a TrueNAS app)**: separate hardware, watches the main copy and Home Assistant. Its settings are in `nas/gatus-watch.yaml`: run `nas/copy-gatus-settings.sh`, then paste into the TrueNAS shell.
+* **Alerts**: go to the ntfy app through ntfy on the NAS, so they still work when Proxmox is down. Checks of the NAS itself alert through Home Assistant instead. ntfy's `server.yml` is in `nas/ntfy`.
 
 ---
 

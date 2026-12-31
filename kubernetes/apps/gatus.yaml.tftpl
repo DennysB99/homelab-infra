@@ -6,6 +6,15 @@ metadata:
   name: monitoring
 ---
 apiVersion: v1
+kind: Secret
+metadata:
+  name: gatus-alerts
+  namespace: monitoring
+stringData:
+  webhook-id: ${jsonencode(webhook_id)}
+  ntfy-topic: ${jsonencode(ntfy_topic)}
+---
+apiVersion: v1
 kind: ConfigMap
 metadata:
   name: gatus-config
@@ -16,6 +25,29 @@ data:
       title: Homelab status (main)
       header: Homelab status (main)
 
+    # Alerts go through ntfy on the NAS, so they still work when Proxmox or Home Assistant is down.
+    # Checks of the NAS itself go through Home Assistant, because ntfy is down with it.
+    alerting:
+      ntfy:
+        url: http://${nas_ip}:30184
+        topic: $${NTFY_TOPIC}
+        priority: 4
+        default-alert:
+          failure-threshold: 3 # down for about 3 minutes
+          success-threshold: 2
+          send-on-resolved: true
+      custom:
+        url: http://10.0.1.12:8123/api/webhook/$${GATUS_WEBHOOK_ID}
+        method: POST
+        headers:
+          Content-Type: application/json
+        body: |
+          {"name": "[ENDPOINT_NAME]", "group": "[ENDPOINT_GROUP]", "status": "[ALERT_TRIGGERED_OR_RESOLVED]"}
+        default-alert:
+          failure-threshold: 3 # down for about 3 minutes
+          success-threshold: 2
+          send-on-resolved: true
+
     endpoints:
 %{ for name, ip in servers ~}
       - name: ${name}
@@ -23,38 +55,51 @@ data:
         url: tcp://${ip}:22
         interval: 1m
         conditions: ["[CONNECTED] == true"]
+        alerts: [{ type: ntfy }]
 %{ endfor ~}
       - name: kubernetes
         group: servers
         url: tcp://${servers["k3s-master-01"]}:6443
         interval: 1m
         conditions: ["[CONNECTED] == true"]
+        alerts: [{ type: ntfy }]
       - name: proxmox
         group: servers
         url: tcp://${proxmox_ip}:8006
         interval: 1m
         conditions: ["[CONNECTED] == true"]
+        alerts: [{ type: ntfy }]
       - name: nas
         group: servers
         url: tcp://${nas_ip}:2049
         interval: 1m
         conditions: ["[CONNECTED] == true"]
+        alerts: [{ type: custom }]
 
       - name: home-assistant
         group: apps
         url: http://10.0.1.12:8123/manifest.json
         interval: 1m
         conditions: ["[STATUS] == 200"]
+        alerts: [{ type: ntfy }]
       - name: plex
         group: apps
         url: http://${servers["docker-core-01"]}:32400/identity
         interval: 1m
         conditions: ["[STATUS] == 200"]
+        alerts: [{ type: ntfy }]
       - name: second-gatus
         group: apps
         url: http://${nas_ip}:30287/health
         interval: 1m
         conditions: ["[STATUS] == 200", "[BODY].status == UP"]
+        alerts: [{ type: custom }]
+      - name: ntfy
+        group: apps
+        url: http://${nas_ip}:30184/v1/health
+        interval: 1m
+        conditions: ["[STATUS] == 200", "[BODY].healthy == true"]
+        alerts: [{ type: custom }]
 
       # Through Cloudflare, the way visitors reach them.
       - name: sign-in
@@ -62,12 +107,14 @@ data:
         url: https://auth.netnook.cloud/-/health/live/
         interval: 1m
         conditions: ["[STATUS] == 200", "[CERTIFICATE_EXPIRATION] > 72h"]
+        alerts: [{ type: ntfy }]
 %{ for name, path in sites ~}
       - name: ${name}
         group: sites
         url: https://${name}.netnook.cloud${path}
         interval: 1m
         conditions: ["[STATUS] == 200"]
+        alerts: [{ type: ntfy }]
 %{ endfor ~}
 ---
 apiVersion: apps/v1
@@ -105,6 +152,12 @@ spec:
           env:
             - name: GATUS_CONFIG_PATH
               value: /config/config.yaml
+            - name: GATUS_WEBHOOK_ID
+              valueFrom:
+                secretKeyRef: { name: gatus-alerts, key: webhook-id }
+            - name: NTFY_TOPIC
+              valueFrom:
+                secretKeyRef: { name: gatus-alerts, key: ntfy-topic }
           ports:
             - containerPort: 8080
           readinessProbe:

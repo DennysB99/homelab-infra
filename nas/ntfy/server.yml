@@ -1,0 +1,3 @@
+# Settings for the ntfy app on the NAS. Goes in its config folder as server.yml.
+# Instant iPhone alerts: ntfy.sh gets only a scrambled topic name and a message number.
+upstream-base-url: "https://ntfy.sh"
