@@ -549,6 +549,7 @@ resource "null_resource" "deploy_media_compose" {
     compose_hash = local_sensitive_file.media_compose.content_sha256
     backup_hash  = local_sensitive_file.backup_compose.content_sha256
     script_hash  = filesha256("${path.module}/../docker/media/qbittorrent_password.py")
+    restore_hash = filesha256("${path.module}/../docker/backup/restore_new_vm.py")
   }
 
   provisioner "local-exec" {
@@ -574,11 +575,18 @@ resource "null_resource" "deploy_media_compose" {
       on_host 'bash -s' <<'REMOTE'
       set -euo pipefail
       sudo -n rm -f /tmp/docker-compose-media.yml /tmp/docker-compose-backup.yml # left by older deploys
-      sudo -n mkdir -p /var/lib/docker-data
-      if [ -d /mnt/HDDs/docker-data ] && [ ! -d /var/lib/docker-data/plex ]; then
-        echo "📂 Migrating existing configurations from NFS to local storage..."
-        sudo -n cp -rp /mnt/HDDs/docker-data/. /var/lib/docker-data/
-      fi
+      sudo -n mkdir -p /var/lib/kopia
+      REMOTE
+
+      # A new VM gets its app data back from Kopia before anything starts.
+      on_host "sudo -n sh -c 'umask 077; cat > /var/lib/kopia/setup.yml'" < "${local_sensitive_file.backup_compose.filename}"
+      restored=0
+      on_host "sudo -n env COMPOSE=/var/lib/kopia/setup.yml python3 -" < "${path.module}/../docker/backup/restore_new_vm.py" || restored=$?
+      on_host "sudo -n rm -f /var/lib/kopia/setup.yml"
+      [ "$restored" = 0 ] || exit "$restored"
+
+      on_host 'bash -s' <<'REMOTE'
+      set -euo pipefail
       sudo -n mkdir -p /var/lib/docker-data/n8n /var/lib/docker-data/media /var/lib/docker-data/backup /var/lib/kopia
       sudo -n chown -R debian:debian /var/lib/docker-data /var/lib/kopia
       REMOTE

@@ -30,7 +30,6 @@ graph TD
 
     subgraph Standalone Docker
         Media[Media Stack Compose]
-        Watchtower[Watchtower]
         Kopia[Kopia Backup]
     end
 
@@ -94,10 +93,10 @@ Deployed via `docker-compose` on `docker-core-01`, featuring:
 * **Dynamic Port Forwarding**: A port-weaver manager automatically grabs the forwarded VPN port and updates the download client configuration.
 * **The "Arr" Automation Stack**: Sonarr, Radarr, Prowlarr, FlareSolverr, Recyclarr, and Bazarr.
 * **Media Server & Requests**: Plex Media Server, Tautulli (analytics), Seerr (requests), and Seanime (anime tracking).
-* **Automated Updates**: **Watchtower** monitors and updates running containers daily.
 
 ---
 
 ## 💾 Backup Strategy
 
 * **Application Backups (Kopia)**: Deployed on the Docker host, creating deduplicated, encrypted backups of the `/var/lib/docker-data` volumes directly to local NFS backup storage.
+* **Rebuilding the Docker host**: a new VM restores the newest Kopia backup by itself before any app starts, and the apply stops if that fails. Before a planned rebuild, take a fresh backup first: `sudo docker exec kopia kopia snapshot create /app/data`.
