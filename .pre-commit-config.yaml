@@ -1,6 +1,8 @@
+# Runs on every commit. Once per clone: pre-commit install
+# By hand on everything: pre-commit run --all-files
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v4.6.0
+    rev: v6.0.0
     hooks:
       - id: trailing-whitespace
       - id: end-of-file-fixer
@@ -8,14 +10,61 @@ repos:
         args: [--unsafe] # Safe parsing of complex YAML anchors/aliases (like Ansible playbooks)
       - id: check-json
       - id: check-merge-conflict
+      - id: detect-private-key
 
-  - repo: https://github.com/antonbabenko/pre-commit-terraform
-    rev: v1.91.0
+  # --- Secrets ---
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
     hooks:
-      - id: terraform_fmt
+      - id: gitleaks
 
   - repo: https://github.com/Yelp/detect-secrets
     rev: v1.5.0
     hooks:
       - id: detect-secrets
-        exclude: ^(secrets\.yaml|packer/.*)$ # Exclude encrypted secrets and Packer templates
+        args: [--exclude-lines, 'NOPASSWD: ?ALL'] # A sudo rule, not a password
+        exclude: ^secrets\.yaml$ # Encrypted. Checked by secrets-yaml below
+
+  - repo: local
+    hooks:
+      - id: secrets-yaml
+        name: secrets.yaml is encrypted and its values aren't in other files
+        language: python
+        entry: python scripts/check_secrets.py
+        additional_dependencies: [pyyaml==6.0.3]
+        pass_filenames: false
+        always_run: true
+
+      - id: private-files
+        name: No state, inventory or generated files with secrets
+        language: fail
+        entry: These files hold secrets in plain text and must not be committed
+        files: (\.tfstate|tfplan$|(^|/)\.decrypted~|(^|/)hosts\.ini$|^kubernetes/apps/authentik\.yaml$|^docker/.*/docker-compose\.yml$)
+
+      # --- Common mistakes ---
+      - id: tofu-fmt
+        name: OpenTofu formatting
+        language: system
+        entry: tofu fmt -check -diff terraform
+        pass_filenames: false
+        files: ^terraform/
+
+      - id: tofu-validate
+        name: OpenTofu configuration is valid
+        language: system
+        entry: tofu -chdir=terraform validate
+        pass_filenames: false
+        files: ^terraform/
+
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: v0.12.0.1
+    hooks:
+      - id: shellcheck
+        args: [--severity=warning]
+
+  - repo: https://github.com/ansible/ansible-lint
+    rev: v26.11.1
+    hooks:
+      - id: ansible-lint
+        files: ^(ansible/|requirements\.yml$|\.ansible-lint$)
+        always_run: false
