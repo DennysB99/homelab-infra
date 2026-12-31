@@ -29,3 +29,6 @@ docker/magic-frame/docker-compose.yml
 
 # Collections that ansible-lint downloads for itself
 .ansible/
+
+# macOS Finder settings
+.DS_Store
