@@ -1,0 +1,6 @@
+---
+profile: min
+exclude_paths:
+  - kubernetes/
+  - docker/
+  - .pre-commit-config.yaml

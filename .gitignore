@@ -26,3 +26,6 @@ docker/magic-frame/docker-compose.yml
 # Any local private cryptographic keys or text files
 *.txt
 *.key
+
+# Collections that ansible-lint downloads for itself
+.ansible/

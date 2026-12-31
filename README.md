@@ -73,8 +73,10 @@ This repository is public-portfolio friendly. All sensitive secrets, tokens, and
 * No decryption keys ever touch the local filesystem.
 
 ### 3. Pre-Commit Hooks (Security Enforcement)
-* Every commit is automatically scanned before being pushed using **pre-commit** hooks.
-* Hooks include Yelp's **`detect-secrets`** tool to scan for raw high-entropy values (such as plain-text passwords or API tokens) to prevent accidental credentials leaks, as well as automatic formatters (`terraform_fmt`, `end-of-file-fixer`, etc.).
+Every commit is checked with **pre-commit** before it can be pushed. Run `pre-commit install` once per clone, and `pre-commit run --all-files` to check everything by hand.
+* **Secrets:** **gitleaks** and **detect-secrets** look for anything shaped like a credential. `scripts/check_secrets.py` makes sure every value in `secrets.yaml` is encrypted, and that none of the real passwords, tokens or keys appear in another file. Comparing them needs `SOPS_AGE_KEY`.
+* **Files:** state, inventory and generated files that hold secrets can't be committed.
+* **Mistakes:** OpenTofu formatting and validity, **ansible-lint**, **shellcheck**, YAML and JSON.
 
 ---
 
