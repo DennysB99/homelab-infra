@@ -30,6 +30,48 @@
   hosts: all:!kiosk
   become: true
   tasks:
+    # The VM template's password is public (packer/), so every server gets its own from secrets.yaml.
+    # It's for the Proxmox console: SSH takes keys only.
+    - name: Set the login password from secrets.yaml
+      user:
+        name: "{{ ansible_user }}"
+        password: "{{ ansible_become_pass | password_hash('sha512', (inventory_hostname | hash('sha256'))[:16]) }}"
+      no_log: true
+
+    # sshd uses the first value it reads, so 00- wins over the other files.
+    - name: Allow SSH logins with a key only
+      copy:
+        dest: /etc/ssh/sshd_config.d/00-keys-only.conf
+        content: |
+          PasswordAuthentication no
+          KbdInteractiveAuthentication no
+        owner: root
+        group: root
+        mode: '0644'
+        validate: /usr/sbin/sshd -t -f %s
+
+    - name: Reload SSH (open sessions stay connected)
+      service:
+        name: ssh
+        state: reloaded
+      changed_when: false
+
+    - name: Log in again with the key
+      meta: reset_connection
+
+    - name: Check that the key still works
+      ping:
+
+    - name: Check that SSH no longer offers password logins
+      command: >-
+        ssh -n -o BatchMode=yes -o PreferredAuthentications=none -o ConnectTimeout=10
+        -o StrictHostKeyChecking=yes {{ ansible_user }}@{{ ansible_host }} true
+      delegate_to: localhost
+      become: false
+      register: ssh_methods
+      changed_when: false
+      failed_when: "'(publickey)' not in ssh_methods.stderr"
+
     - name: Ensure cloud-guest-utils is installed for disk expansion
       apt:
         name: cloud-guest-utils

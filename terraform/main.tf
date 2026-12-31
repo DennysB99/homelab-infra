@@ -674,6 +674,7 @@ resource "null_resource" "ansible_provision" {
   triggers = {
     inventory_hash = local_sensitive_file.ansible_inventory.content_sha256
     playbook_hash  = filesha256("${path.module}/../ansible/site.yml")
+    login_password = sha256(local.secrets.ansible.password)
   }
 
   provisioner "local-exec" {
