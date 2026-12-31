@@ -1,10 +1,22 @@
-# Second monitoring copy, in the TrueNAS app "gatus" (its config.d folder). Watches only the main copy and its alert route (Home Assistant).
+# Second monitoring copy, in the TrueNAS app "gatus" (its config.d folder).
+# Run nas/copy-gatus-settings.sh to fill in NTFY_TOPIC and copy the command to paste in the TrueNAS shell.
+alerting:
+  ntfy:
+    url: http://10.0.1.15:30184
+    topic: ${NTFY_TOPIC}
+    priority: 5
+    default-alert:
+      failure-threshold: 3
+      success-threshold: 2
+      send-on-resolved: true
 endpoints:
   - name: main-gatus
     group: watch
     url: http://10.0.50.20:30287/health
     interval: 1m
     conditions: ["[STATUS] == 200", "[BODY].status == UP"]
+    alerts: [{ type: ntfy }]
+  # No alert here: the main copy reports this one.
   - name: home-assistant
     group: watch
     url: http://10.0.1.12:8123/manifest.json
