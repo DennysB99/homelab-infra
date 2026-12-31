@@ -330,7 +330,7 @@ services:
       - QBITTORRENT_SERVER=localhost
       - QBITTORRENT_PORT=8080
       - QBITTORRENT_USER=admin
-      - QBITTORRENT_PASS=adminadmin
+      - QBITTORRENT_PASS=${local.secrets.qbittorrent.password}
       - PORT_FORWARDED=/tmp/gluetun/forwarded_port
     volumes:
       - /var/lib/docker-data/gluetun:/tmp/gluetun:ro
@@ -546,14 +546,16 @@ resource "null_resource" "deploy_media_compose" {
   triggers = {
     compose_hash = local_sensitive_file.media_compose.content_sha256
     backup_hash  = local_sensitive_file.backup_compose.content_sha256
+    script_hash  = filesha256("${path.module}/../docker/media/qbittorrent_password.py")
   }
 
   provisioner "local-exec" {
     interpreter = ["/bin/bash", "-c"]
     environment = {
-      SSH_USER  = local.secrets.ansible.user
-      SSH_KEY   = local.secrets.ansible.private_key_file
-      DOCKER_IP = local.secrets.virtual_machines.docker_hosts["docker-core-01"]
+      # Not secrets. Marked so, or OpenTofu hides the messages below.
+      SSH_USER  = nonsensitive(local.secrets.ansible.user)
+      SSH_KEY   = nonsensitive(local.secrets.ansible.private_key_file)
+      DOCKER_IP = nonsensitive(local.secrets.virtual_machines.docker_hosts["docker-core-01"])
     }
 
     # Stops at the first error, so a failed step fails the apply. The new compose files are
@@ -599,12 +601,27 @@ resource "null_resource" "deploy_media_compose" {
       cd /var/lib/docker-data/backup
       sudo -n docker compose -f docker-compose.yml up -d --remove-orphans </dev/null
 
-      echo "📦 Restarting the media stack..."
-      cd /var/lib/docker-data/media
-      sudo -n docker compose -f docker-compose.yml down </dev/null
-      sudo -n docker compose -f docker-compose.yml up -d --remove-orphans </dev/null
-      echo "✅ Media and backup stacks are up."
       REMOTE
+
+      echo "🔑 Checking the qBittorrent password..."
+      on_host "sudo -n python3 - before" < "${path.module}/../docker/media/qbittorrent_password.py"
+
+      on_host 'bash -s' <<'REMOTE'
+      set -euo pipefail
+      echo "📦 Starting the media stack (restarts only what changed)..."
+      cd /var/lib/docker-data/media
+      sudo -n docker compose -f docker-compose.yml up -d --remove-orphans </dev/null
+      # These two share gluetun's network, so they have to follow it when it's replaced.
+      gluetun=$(sudo -n docker inspect -f '{{.Id}}' gluetun)
+      for c in qbittorrent qbportweaver; do
+        if [ "$(sudo -n docker inspect -f '{{.HostConfig.NetworkMode}}' $c)" != "container:$gluetun" ]; then
+          sudo -n docker compose -f docker-compose.yml up -d --force-recreate --no-deps $c </dev/null
+        fi
+      done
+      REMOTE
+
+      on_host "sudo -n python3 - after" < "${path.module}/../docker/media/qbittorrent_password.py"
+      echo "✅ Media and backup stacks are up."
     EOT
   }
 }
