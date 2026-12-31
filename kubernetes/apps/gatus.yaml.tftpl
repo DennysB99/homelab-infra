@@ -1,0 +1,146 @@
+# Main monitoring copy. The second copy runs on the NAS (its own hardware) and watches this one.
+# Dashboard, home network only: http://<any k3s node>:30287
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monitoring
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gatus-config
+  namespace: monitoring
+data:
+  config.yaml: |
+    ui:
+      title: Homelab status (main)
+      header: Homelab status (main)
+
+    endpoints:
+%{ for name, ip in servers ~}
+      - name: ${name}
+        group: servers
+        url: tcp://${ip}:22
+        interval: 1m
+        conditions: ["[CONNECTED] == true"]
+%{ endfor ~}
+      - name: kubernetes
+        group: servers
+        url: tcp://${servers["k3s-master-01"]}:6443
+        interval: 1m
+        conditions: ["[CONNECTED] == true"]
+      - name: proxmox
+        group: servers
+        url: tcp://${proxmox_ip}:8006
+        interval: 1m
+        conditions: ["[CONNECTED] == true"]
+      - name: nas
+        group: servers
+        url: tcp://${nas_ip}:2049
+        interval: 1m
+        conditions: ["[CONNECTED] == true"]
+
+      - name: home-assistant
+        group: apps
+        url: http://10.0.1.12:8123/manifest.json
+        interval: 1m
+        conditions: ["[STATUS] == 200"]
+      - name: plex
+        group: apps
+        url: http://${servers["docker-core-01"]}:32400/identity
+        interval: 1m
+        conditions: ["[STATUS] == 200"]
+      - name: second-gatus
+        group: apps
+        url: http://${nas_ip}:30287/health
+        interval: 1m
+        conditions: ["[STATUS] == 200", "[BODY].status == UP"]
+
+      # Through Cloudflare, the way visitors reach them.
+      - name: sign-in
+        group: sites
+        url: https://auth.netnook.cloud/-/health/live/
+        interval: 1m
+        conditions: ["[STATUS] == 200", "[CERTIFICATE_EXPIRATION] > 72h"]
+%{ for name, path in sites ~}
+      - name: ${name}
+        group: sites
+        url: https://${name}.netnook.cloud${path}
+        interval: 1m
+        conditions: ["[STATUS] == 200"]
+%{ endfor ~}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gatus
+  namespace: monitoring
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate # never two at once, or every alert would come twice
+  selector:
+    matchLabels:
+      app: gatus
+  template:
+    metadata:
+      labels:
+        app: gatus
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      # Move to another node 30 seconds after this one fails, not after the default 5 minutes.
+      tolerations:
+        - { key: node.kubernetes.io/not-ready, operator: Exists, effect: NoExecute, tolerationSeconds: 30 }
+        - { key: node.kubernetes.io/unreachable, operator: Exists, effect: NoExecute, tolerationSeconds: 30 }
+      containers:
+        - name: gatus
+          image: ghcr.io/twin/gatus:v5.38.0@sha256:085ed63da963728965d00a3c78aa6167e3bf135218485b893201758e079e8415
+          env:
+            - name: GATUS_CONFIG_PATH
+              value: /config/config.yaml
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet: { path: /health, port: 8080 }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /health, port: 8080 }
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { memory: 128Mi }
+          volumeMounts:
+            - name: config
+              mountPath: /config # the whole folder, so Gatus sees changes and reloads
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: gatus-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gatus
+  namespace: monitoring
+spec:
+  type: NodePort
+  selector:
+    app: gatus
+  ports:
+    - port: 80
+      targetPort: 8080
+      nodePort: 30287
