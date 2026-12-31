@@ -265,14 +265,6 @@
         fstype: nfs
         state: mounted
 
-    - name: Ensure docker-data directory exists
-      file:
-        path: /mnt/HDDs/docker-data
-        state: directory
-        owner: "{{ ansible_user }}"
-        group: "{{ ansible_user }}"
-        mode: '0775'
-
     - name: Ensure media library and torrent directories exist with write permissions
       file:
         path: "/mnt/HDDs/media/{{ item }}"
@@ -312,6 +304,7 @@
     - name: Remove legacy Docker backup cron job
       cron:
         name: "Backup docker configs to NFS"
+        user: "{{ ansible_user }}"
         state: absent
 
 # ==============================================================================
