@@ -870,7 +870,7 @@ resource "null_resource" "kubernetes_setup" {
       traefik_has_tunnel() { kubectl get deployment traefik -n kube-system -o yaml | grep -q 'entryPoints.tunnel.address'; }
       wait_for "Traefik's new settings" 600 traefik_has_tunnel
       kubectl rollout status deployment/traefik -n kube-system --timeout=300s
-      for d in authentik-postgres authentik-redis authentik-server authentik-worker; do
+      for d in authentik-postgres authentik-server authentik-worker; do
         kubectl rollout status "deployment/$d" -n authentik --timeout=600s
       done
       kubectl rollout status deployment/cloudflared -n kube-system --timeout=300s
