@@ -46,6 +46,18 @@ resource "proxmox_virtual_environment_vm" "k3s_nodes" {
     type = "std"
   }
 
+  disk {
+    datastore_id = "local-lvm"
+    interface    = "scsi0"
+    size         = 32 # the template's 10 GB is too small for k3s, its images and updates
+  }
+
+  # This size is for new servers. Grow an existing one in Proxmox: with this provider
+  # version, adding a disk here would delete and rebuild the running server.
+  lifecycle {
+    ignore_changes = [disk]
+  }
+
   network_device {
     bridge  = "vmbr0"
     vlan_id = 50
