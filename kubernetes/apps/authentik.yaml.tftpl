@@ -185,7 +185,7 @@ spec:
     spec:
       containers:
       - name: authentik-server
-        image: ghcr.io/goauthentik/server:2026.5.10@sha256:546bf46065fb95bfdc1f0b2d0f649da063399683c7feb9847c19cb2dee0c388a
+        image: ghcr.io/goauthentik/server:2026.11.1@sha256:14657b22a2a406c7f33bf4884c6bef5ae69ac328fd9e8df183adccd9b28f1c9d
         args: ["server"]
         env:
         - name: AUTHENTIK_SECRET_KEY
@@ -202,8 +202,8 @@ spec:
           value: "redis"
         - name: AUTHENTIK_ENVIRONMENT
           value: "kubernetes"
-        - name: AUTHENTIK_LISTEN__TRUSTED_PROXY_IPS
-          value: "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+        - name: AUTHENTIK_WEB__BASE_URL
+          value: "https://auth.netnook.cloud"
         - name: AUTHENTIK_USER_ID
           value: "3000"
         - name: AUTHENTIK_GROUP_ID
@@ -237,7 +237,7 @@ spec:
     spec:
       containers:
       - name: authentik-worker
-        image: ghcr.io/goauthentik/server:2026.5.10@sha256:546bf46065fb95bfdc1f0b2d0f649da063399683c7feb9847c19cb2dee0c388a
+        image: ghcr.io/goauthentik/server:2026.11.1@sha256:14657b22a2a406c7f33bf4884c6bef5ae69ac328fd9e8df183adccd9b28f1c9d
         args: ["worker"]
         env:
         - name: AUTHENTIK_SECRET_KEY
@@ -254,8 +254,8 @@ spec:
           value: "redis"
         - name: AUTHENTIK_ENVIRONMENT
           value: "kubernetes"
-        - name: AUTHENTIK_LISTEN__TRUSTED_PROXY_IPS
-          value: "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+        - name: AUTHENTIK_WEB__BASE_URL
+          value: "https://auth.netnook.cloud"
         - name: AUTHENTIK_USER_ID
           value: "3000"
         - name: AUTHENTIK_GROUP_ID
