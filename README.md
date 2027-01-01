@@ -91,7 +91,7 @@ Every commit is checked with **pre-commit** before it can be pushed. Run `pre-co
 Deployed via `docker-compose` on `docker-core-01`, featuring:
 * **Gluetun VPN Integration**: Routes download clients (qBittorrent) strictly through ProtonVPN via Wireguard.
 * **Dynamic Port Forwarding**: A port-weaver manager automatically grabs the forwarded VPN port and updates the download client configuration.
-* **The "Arr" Automation Stack**: Sonarr, Radarr, Prowlarr, FlareSolverr, Recyclarr, and Bazarr.
+* **The "Arr" Automation Stack**: Sonarr, Radarr, Prowlarr, FlareSolverr, and Bazarr.
 * **Media Server & Requests**: Plex Media Server, Tautulli (analytics), Seerr (requests), and Seanime (anime tracking).
 
 ---

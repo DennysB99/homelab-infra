@@ -452,17 +452,6 @@ services:
       - "6767:6767"
     restart: unless-stopped
 
-  recyclarr:
-    image: ghcr.io/recyclarr/recyclarr:8.3.2@sha256:55afe316d3e4e4e3b9120cef7c79436b1b5311f6a18d4ef4b7653e720499c90a
-    container_name: recyclarr
-    environment:
-      - PUID=1000
-      - PGID=1000
-      - TZ=America/New_York
-    volumes:
-      - /var/lib/docker-data/recyclarr:/config
-    restart: unless-stopped
-
   plex:
     image: lscr.io/linuxserver/plex:1.43.6.11212-fa660d0cd-ls340@sha256:61b02a5581f539c418fd3aea890852ca35609ca8f47dba84283586cc168a1292
     container_name: plex
