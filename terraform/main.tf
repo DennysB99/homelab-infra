@@ -300,7 +300,7 @@ resource "local_sensitive_file" "gatus_manifest" {
     )
     proxmox_ip = "10.0.1.10"
     nas_ip     = local.secrets.storage.nfs_server
-    sites      = { hass = "/manifest.json", n8n = "/healthz", photos = "/", games = "/" }
+    sites      = { hass = "/manifest.json", photos = "/", games = "/" }
     webhook_id = local.secrets.home_assistant.gatus_webhook_id
     ntfy_topic = local.secrets.ntfy.topic
   })
@@ -523,8 +523,9 @@ services:
       - TZ=America/New_York
       - GENERIC_TIMEZONE=America/New_York
       - N8N_PORT=5678
-      - WEBHOOK_URL=https://n8n.netnook.cloud/
-      - NODES_EXCLUDE=[]
+      # Home network only, over plain HTTP: n8n refuses sign-in there unless its cookie allows it.
+      - WEBHOOK_URL=http://10.0.50.30:5678/
+      - N8N_SECURE_COOKIE=false
     volumes:
       - /var/lib/docker-data/n8n:/home/node/.n8n
 EOT
