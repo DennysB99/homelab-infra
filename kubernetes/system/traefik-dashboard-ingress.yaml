@@ -5,6 +5,7 @@ metadata:
   namespace: kube-system
 spec:
   entryPoints:
+    - tunnel
     - web
     - websecure
   routes:
@@ -33,6 +34,7 @@ metadata:
   namespace: kube-system
 spec:
   entryPoints:
+    - tunnel
     - web
     - websecure
   routes:
