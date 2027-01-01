@@ -1,0 +1,144 @@
+---
+# Each server answers http://<server>:9110 with its health (updates, disk, waiting restart); the main Gatus asks.
+# Separate from site.yml, so a change here doesn't rerun the whole setup or restart AMP.
+- name: Health report on every server
+  hosts: all:!kiosk
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Install the report
+      copy:
+        src: homelab-report.py
+        dest: /usr/local/sbin/homelab-report
+        owner: root
+        group: root
+        mode: '0755'
+
+    # Otherwise a new server would report a problem until its first daily run. Downloads lists, installs nothing.
+    - name: Record a first update check
+      command: systemctl start apt-daily.service
+      args:
+        creates: /var/lib/apt/periodic/update-stamp
+
+    # Only the k3s nodes (Gatus runs on one of them) and the server itself get an answer. Gatus reaches the node
+    # it runs on from its own pod address (k3s's default 10.42.0.0/16), so the k3s nodes allow that too.
+    - name: Listen for Gatus
+      copy:
+        dest: /etc/systemd/system/homelab-report.socket
+        content: |
+          [Unit]
+          Description=Health report for Gatus
+
+          [Socket]
+          ListenStream=9110
+          Accept=yes
+          MaxConnections=8
+          IPAddressDeny=any
+          IPAddressAllow=localhost{% for node in groups['master'] + groups['workers'] %} {{ hostvars[node].ansible_host }}{% endfor %}{% if inventory_hostname in groups['master'] + groups['workers'] %} 10.42.0.0/16{% endif %}
+
+          [Install]
+          WantedBy=sockets.target
+        owner: root
+        group: root
+        mode: '0644'
+      register: report_socket
+
+    - name: Answer each request as a throwaway user that can only read
+      copy:
+        dest: /etc/systemd/system/homelab-report@.service
+        content: |
+          [Unit]
+          Description=Health report for Gatus (one request)
+          CollectMode=inactive-or-failed
+
+          [Service]
+          ExecStart=/usr/local/sbin/homelab-report
+          StandardInput=socket
+          StandardOutput=socket
+          StandardError=journal
+          RuntimeMaxSec=20
+          DynamicUser=yes
+          ProtectSystem=strict
+          ProtectHome=yes
+          PrivateDevices=yes
+          NoNewPrivileges=yes
+          CapabilityBoundingSet=
+          RestrictAddressFamilies=AF_UNIX
+          MemoryMax=64M
+        owner: root
+        group: root
+        mode: '0644'
+
+    - name: Turn it on
+      systemd:
+        name: homelab-report.socket
+        daemon_reload: true
+        enabled: true
+        state: "{{ 'restarted' if report_socket is changed else 'started' }}"
+
+    - name: Check that it answers
+      uri:
+        url: http://127.0.0.1:9110
+        return_content: true
+      register: report
+      failed_when: report.status != 200 or report.json.disk is not defined
+
+- name: Backup check on the Docker server
+  hosts: docker
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Install the backup check
+      copy:
+        src: homelab-backups.py
+        dest: /usr/local/sbin/homelab-backups
+        owner: root
+        group: root
+        mode: '0755'
+
+    - name: Describe the check
+      copy:
+        dest: /etc/systemd/system/homelab-backups.service
+        content: |
+          [Unit]
+          Description=Check the age of the Authentik and Kopia backups
+
+          [Service]
+          Type=oneshot
+          ExecStart=/usr/local/sbin/homelab-backups
+          RuntimeDirectory=homelab-backups
+          RuntimeDirectoryPreserve=yes
+          TimeoutStartSec=180
+        owner: root
+        group: root
+        mode: '0644'
+
+    - name: Run it every hour
+      copy:
+        dest: /etc/systemd/system/homelab-backups.timer
+        content: |
+          [Unit]
+          Description=Check the backups every hour
+
+          [Timer]
+          OnBootSec=3min
+          OnCalendar=hourly
+
+          [Install]
+          WantedBy=timers.target
+        owner: root
+        group: root
+        mode: '0644'
+
+    - name: Turn on the timer
+      systemd:
+        name: homelab-backups.timer
+        daemon_reload: true
+        enabled: true
+        state: started
+
+    - name: Run the check now, so the first report is complete
+      systemd:
+        name: homelab-backups.service
+        state: started
+      changed_when: false

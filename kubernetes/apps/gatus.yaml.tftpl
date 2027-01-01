@@ -116,6 +116,23 @@ data:
         conditions: ["[STATUS] == 200"]
         alerts: [{ type: ntfy }]
 %{ endfor ~}
+
+      # What each server says about itself (ansible/health-report.yml). Alerts after about an hour and
+      # repeats daily until it's fixed. The message shows the reason in place of "ok".
+%{ for name, ip in servers ~}
+      - name: ${name}-health
+        group: reports
+        url: http://${ip}:9110
+        interval: 30m
+        conditions: ["[STATUS] == 200", "[BODY].updates == ok", "[BODY].disk == ok", "[BODY].restart == ok"]
+        alerts: [{ type: ntfy, failure-threshold: 2, success-threshold: 1, minimum-reminder-interval: 24h }]
+%{ endfor ~}
+      - name: backups
+        group: reports
+        url: http://${servers["docker-core-01"]}:9110
+        interval: 30m
+        conditions: ["[STATUS] == 200", "[BODY].authentik_backup == ok", "[BODY].kopia_backup == ok"]
+        alerts: [{ type: ntfy, failure-threshold: 2, success-threshold: 1, minimum-reminder-interval: 24h }]
 ---
 apiVersion: apps/v1
 kind: Deployment

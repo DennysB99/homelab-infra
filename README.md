@@ -100,6 +100,7 @@ Deployed via `docker-compose` on `docker-core-01`, featuring:
 
 * **Automatic**: every server installs Debian's security updates nightly (6-7 AM UTC) and clears out old kernels, keeping the running one and the one before it.
 * **Manual**: Docker, Tailscale and other updates (`sudo apt update && sudo apt full-upgrade`), and every restart. `/var/run/reboot-required` exists when a server is waiting for one.
+* **AMP**: a Docker update restarts AMP's panel. Wait until the panel opens (`http://<amp-core-01>:8080`) before rebooting `amp-core-01`: if it's still starting, it misses the stop request and the reboot waits 11 minutes. Keep that long limit, it gives a running game server time to save.
 
 ---
 
@@ -107,6 +108,7 @@ Deployed via `docker-compose` on `docker-core-01`, featuring:
 
 * **Main copy (Gatus on k3s)**: checks the servers, NAS, Proxmox, main apps and public sites every minute. Dashboard on the home network: `http://<any k3s node>:30287`.
 * **Second copy (Gatus on the NAS, a TrueNAS app)**: separate hardware, watches the main copy and Home Assistant. Its settings are in `nas/gatus-watch.yaml`: run `nas/copy-gatus-settings.sh`, then paste into the TrueNAS shell.
+* **Health reports**: every server answers on port 9110 (k3s nodes only) whether its security updates ran, its disk is under 85% and no new kernel has waited over 7 days for a restart. The Docker host also reports the age of the Authentik and Kopia backups. The main copy asks every 30 minutes. Set up by `ansible/health-report.yml`. Home Assistant checks its own backup.
 * **Alerts**: go to the ntfy app through ntfy on the NAS, so they still work when Proxmox is down. Checks of the NAS itself alert through Home Assistant instead. ntfy's `server.yml` is in `nas/ntfy`.
 
 ---
