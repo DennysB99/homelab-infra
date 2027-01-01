@@ -4,17 +4,48 @@ metadata:
   name: traefik
   namespace: kube-system
 spec:
+  # Two ways in. Cloudflare's tunnel uses http://traefik.kube-system.svc.cluster.local:80, which leads to the
+  # "tunnel" entrance: only reachable inside the cluster, and the only one whose X-Forwarded headers are believed.
+  # The home network uses the nodes' own addresses (traefik-lan). It can't share the tunnel's entrance: k3s passes
+  # its requests on from pod addresses too, so Traefik couldn't tell the two apart.
+  # New web routes need both "tunnel" and "web" as entrypoints.
   valuesContent: |-
     ingress:
       dashboard:
         enabled: true
+    service:
+      spec:
+        type: ClusterIP
+      additionalServices:
+        lan:
+          spec:
+            type: LoadBalancer
     ports:
+      tunnel:
+        port: 8001
+        expose:
+          default: true
+        exposedPort: 80
+        forwardedHeaders:
+          trustedIPs:
+            - 10.42.0.0/16
+      web:
+        expose:
+          default: false
+          lan: true
+      websecure:
+        expose:
+          default: false
+          lan: true
       minecraft:
         port: 25565
         expose:
-          default: true
+          default: false
+          lan: true
         exposedPort: 25565
+    providers:
+      kubernetesIngress:
+        publishedService:
+          pathOverride: kube-system/traefik-lan
     additionalArguments:
       - "--providers.kubernetesingress.ingressclass=traefik"
-      - "--entryPoints.web.forwardedHeaders.insecure"
-      - "--entryPoints.minecraft.address=:25565/tcp"

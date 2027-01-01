@@ -100,6 +100,7 @@ Deployed via `docker-compose` on `docker-core-01`, featuring:
 
 * **Automatic**: every server installs Debian's security updates nightly (6-7 AM UTC) and clears out old kernels, keeping the running one and the one before it.
 * **Manual**: Docker, Tailscale and other updates (`sudo apt update && sudo apt full-upgrade`), and every restart. `/var/run/reboot-required` exists when a server is waiting for one.
+* **k3s**: set the version in `ansible/k3s-update.yml` and `ansible/site.yml`, then apply. It updates one node at a time. Traefik comes with k3s, so read its migration notes too.
 * **AMP**: a Docker update restarts AMP's panel. Wait until the panel opens (`http://<amp-core-01>:8080`) before rebooting `amp-core-01`: if it's still starting, it misses the stop request and the reboot waits 11 minutes. Keep that long limit, it gives a running game server time to save.
 
 ---

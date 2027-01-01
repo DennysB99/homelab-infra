@@ -190,7 +190,7 @@
   hosts: master
   become: true
   vars:
-    k3s_version: v1.35.5+k3s1 # new nodes only; keep the same in both plays
+    k3s_version: v1.35.12+k3s1 # new nodes only; keep the same in both plays
   tasks:
     - name: Install K3s on Master
       shell: set -o pipefail; curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION="{{ k3s_version }}" sh -
@@ -216,7 +216,7 @@
   hosts: workers
   become: true
   vars:
-    k3s_version: v1.35.5+k3s1 # new nodes only; keep the same in both plays
+    k3s_version: v1.35.12+k3s1 # new nodes only; keep the same in both plays
   tasks:
     - name: Check if K3s agent is already installed
       stat:

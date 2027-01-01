@@ -729,13 +729,30 @@ resource "null_resource" "ansible_provision" {
 
   triggers = {
     inventory_hash = local_sensitive_file.ansible_inventory.content_sha256
-    playbook_hash  = filesha256("${path.module}/../ansible/site.yml")
+    # The k3s version there only matters for new nodes, and k3s_update updates the others: a new version
+    # alone mustn't rerun the whole setup (it restarts AMP), so it's replaced by a fixed one in the hash.
+    playbook_hash  = sha256(replace(file("${path.module}/../ansible/site.yml"), "/k3s_version: \\S+/", "k3s_version: v1.35.5+k3s1"))
     login_password = sha256(local.secrets.ansible.password)
   }
 
   provisioner "local-exec" {
     interpreter = ["/bin/bash", "-c"]
     command     = "cd ${path.module}/../ansible && ansible-playbook -i hosts.ini site.yml"
+  }
+}
+
+# Keeps the existing k3s nodes on the version in k3s-update.yml
+resource "null_resource" "k3s_update" {
+  depends_on = [null_resource.ansible_provision]
+
+  triggers = {
+    inventory_hash = local_sensitive_file.ansible_inventory.content_sha256
+    playbook_hash  = filesha256("${path.module}/../ansible/k3s-update.yml")
+  }
+
+  provisioner "local-exec" {
+    interpreter = ["/bin/bash", "-c"]
+    command     = "cd ${path.module}/../ansible && ansible-playbook -i hosts.ini k3s-update.yml"
   }
 }
 
@@ -771,6 +788,7 @@ locals {
 resource "null_resource" "kubernetes_setup" {
   depends_on = [
     null_resource.ansible_provision,
+    null_resource.k3s_update,
     local_sensitive_file.authentik_manifest,
     local_sensitive_file.gatus_manifest
   ]
@@ -847,6 +865,10 @@ resource "null_resource" "kubernetes_setup" {
       done
 
       echo "⏳ Waiting for the apps to be ready..."
+      # k3s restarts Traefik by itself when its settings change, a little after they're applied.
+      traefik_has_tunnel() { kubectl get deployment traefik -n kube-system -o yaml | grep -q 'entryPoints.tunnel.address'; }
+      wait_for "Traefik's new settings" 600 traefik_has_tunnel
+      kubectl rollout status deployment/traefik -n kube-system --timeout=300s
       for d in authentik-postgres authentik-redis authentik-server authentik-worker; do
         kubectl rollout status "deployment/$d" -n authentik --timeout=600s
       done

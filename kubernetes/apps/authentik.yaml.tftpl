@@ -314,7 +314,7 @@ metadata:
   name: authentik-ingress
   namespace: authentik
   annotations:
-    traefik.ingress.kubernetes.io/router.entrypoints: web,websecure
+    traefik.ingress.kubernetes.io/router.entrypoints: tunnel,web,websecure
     traefik.ingress.kubernetes.io/router.middlewares: authentik-security-headers@kubernetescrd
     kubernetes.io/ingress.class: traefik
 spec:
