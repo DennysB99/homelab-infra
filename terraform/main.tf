@@ -426,10 +426,11 @@ services:
   seanime:
     image: umagistr/seanime:v3.10.6@sha256:b2bbf54e19c339451d189cf119f7e020a8b43f6e4f1a15587100fb4418b0e9ad
     container_name: seanime
-    command: ["/app/seanime", "--host", "0.0.0.0"]
+    command: ["sh", "-c", 'exec /app/seanime --host 0.0.0.0 --password "$$SEANIME_PASSWORD"']
     environment:
       - PUID=1000
       - PGID=1000
+      - SEANIME_PASSWORD=${local.secrets.seanime.password}
     volumes:
       - /var/lib/docker-data/seanime:/root/.config/Seanime
       - /mnt/HDDs/media:/data
