@@ -522,7 +522,7 @@ services:
     restart: unless-stopped
 
   n8n:
-    image: docker.n8n.io/n8nio/n8n:3.7.8@sha256:17c429f174cac6406a9a6167323bbe1e27716df09cab6e170cfba20384d2ebce
+    image: docker.n8n.io/n8nio/n8n:3.7.9@sha256:99c1425f3661ec39acabcb81d0155957a928e4b56a484c29cf15272bb1153bdc
     container_name: n8n
     restart: unless-stopped
     ports:
