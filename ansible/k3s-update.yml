@@ -10,8 +10,8 @@
   serial: 1
   any_errors_fatal: true
   vars:
-    k3s_version: v1.35.12+k3s1
-    k3s_sha256: 441bc6a6df0a6a6dae20a7519ac574b4c460676c5e910bdfe4e4218c74e33d24 # pragma: allowlist secret
+    k3s_version: v1.36.8+k3s1
+    k3s_sha256: 6f549a6b19f92a3626de9490ac63ae5286504e42de05aca58de85a7d95ac0ae8 # pragma: allowlist secret
     k3s_master: "{{ groups['master'][0] }}"
     k3s_node_version: >-
       k3s kubectl get node {{ inventory_hostname }}
