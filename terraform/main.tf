@@ -739,6 +739,23 @@ resource "null_resource" "ansible_provision" {
   }
 }
 
+# The health page each server shows Gatus. Its own playbook, so changing it doesn't rerun the whole setup.
+resource "null_resource" "health_report" {
+  depends_on = [null_resource.ansible_provision]
+
+  triggers = {
+    inventory_hash = local_sensitive_file.ansible_inventory.content_sha256
+    playbook_hash  = filesha256("${path.module}/../ansible/health-report.yml")
+    report_hash    = filesha256("${path.module}/../ansible/files/homelab-report.py")
+    backups_hash   = filesha256("${path.module}/../ansible/files/homelab-backups.py")
+  }
+
+  provisioner "local-exec" {
+    interpreter = ["/bin/bash", "-c"]
+    command     = "cd ${path.module}/../ansible && ansible-playbook -i hosts.ini health-report.yml"
+  }
+}
+
 # STAGE 3: Kubernetes Setup & App Deployment
 # Applied in this order. A change to any of them triggers a deploy.
 locals {
