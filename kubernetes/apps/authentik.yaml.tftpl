@@ -131,41 +131,6 @@ spec:
 
 ---
 # ------------------------------------------------------------------------------
-# REDIS
-# ------------------------------------------------------------------------------
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: authentik-redis
-  namespace: authentik
-spec:
-  replicas: 1
-  selector:
-    matchLabels:
-      app: redis
-  template:
-    metadata:
-      labels:
-        app: redis
-    spec:
-      containers:
-      - name: redis
-        image: redis:8.8.6-alpine@sha256:4b830f6ad71812b89ad3b7763b41db50258020b466deed3be33cfd60b40a0180
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: redis
-  namespace: authentik
-spec:
-  selector:
-    app: redis
-  ports:
-    - port: 6379
-      targetPort: 6379
-
----
-# ------------------------------------------------------------------------------
 # AUTHENTIK SERVER & WORKER
 # ------------------------------------------------------------------------------
 apiVersion: apps/v1
@@ -198,8 +163,6 @@ spec:
           value: "${postgres_user}"
         - name: AUTHENTIK_POSTGRESQL__PASSWORD
           value: "${postgres_password}"
-        - name: AUTHENTIK_REDIS__HOST
-          value: "redis"
         - name: AUTHENTIK_ENVIRONMENT
           value: "kubernetes"
         - name: AUTHENTIK_WEB__BASE_URL
@@ -250,8 +213,6 @@ spec:
           value: "${postgres_user}"
         - name: AUTHENTIK_POSTGRESQL__PASSWORD
           value: "${postgres_password}"
-        - name: AUTHENTIK_REDIS__HOST
-          value: "redis"
         - name: AUTHENTIK_ENVIRONMENT
           value: "kubernetes"
         - name: AUTHENTIK_WEB__BASE_URL
