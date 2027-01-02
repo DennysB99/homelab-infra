@@ -545,7 +545,7 @@ services:
       - --insecure
       - --address=http://0.0.0.0:5200
       - --server-username=debian
-      - --server-password=${local.secrets.kopia.repository_password}
+      - --server-password=${local.secrets.kopia.server_password}
     restart: unless-stopped
     ports:
       - "5200:5200"
